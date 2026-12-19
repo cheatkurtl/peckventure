@@ -1,0 +1,7 @@
+# Abhängigkeiten und Build-Ausgaben
+desktop/node_modules/
+desktop/dist/
+desktop/game/
+Downloads-Release/
+.claude/
+*.log

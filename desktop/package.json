@@ -1,0 +1,65 @@
+{
+  "name": "peckventure",
+  "productName": "Peckventure",
+  "version": "1.4.0",
+  "description": "Peckventure - ein 2D-Open-World-Spiel, in dem du einen Specht spielst.",
+  "author": "Peckventure",
+  "license": "UNLICENSED",
+  "main": "src/main.js",
+  "scripts": {
+    "copy-game": "node scripts/copy-game.js",
+    "start": "npm run copy-game && electron .",
+    "dist:win": "npm run copy-game && electron-builder --win nsis portable --x64",
+    "dist:linux": "npm run copy-game && electron-builder --linux AppImage tar.gz --x64"
+  },
+  "build": {
+    "appId": "de.peckventure.game",
+    "productName": "Peckventure",
+    "copyright": "Peckventure",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "game/**",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "artifactName": "Peckventure-${version}-${os}-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Peckventure",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "Peckventure",
+      "language": "1031",
+      "artifactName": "Peckventure-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Peckventure-${version}-portable.${ext}"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Game",
+      "synopsis": "Ein Specht-Abenteuer",
+      "artifactName": "Peckventure-${version}-linux-${arch}.${ext}",
+      "desktop": {
+        "Name": "Peckventure",
+        "Comment": "Ein Specht-Abenteuer",
+        "Categories": "Game;"
+      }
+    }
+  },
+  "keywords": [],
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  }
+}

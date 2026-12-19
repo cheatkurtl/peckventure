@@ -1,0 +1,15 @@
+PECKVENTURE für Linux
+=====================
+
+Installieren:
+  1. Archiv entpacken:      tar -xzf Peckventure-Linux-Installer.tar.gz
+  2. In den Ordner wechseln: cd Peckventure-Installer
+  3. Installer starten:     ./install.sh
+
+Danach findest du Peckventure im Anwendungsmenü (Kategorie Spiele)
+oder startest es im Terminal mit:  peckventure
+
+Ohne Installation spielen:  ./app/peckventure-start.sh
+Deinstallieren:             ./install.sh --uninstall
+
+Spielstände liegen in ~/.config/Peckventure

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peckventure Launcher</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #120a06; overflow: hidden; user-select: none; }
+  canvas { display: block; image-rendering: pixelated; cursor: none; }
+  #drag { position: fixed; left: 0; top: 0; right: 70px; height: 26px; -webkit-app-region: drag; }
+</style>
+</head>
+<body>
+<div id="drag"></div>
+<canvas id="game"></canvas>
+<script>window.PECK_NO_BOOT = true;</script>
+<script src="js/core.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/bosses.js"></script>
+<script src="js/quests.js"></script>
+<script src="js/npc.js"></script>
+<script src="js/weather.js"></script>
+<script src="js/achievements.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+<script src="js/launcher.js"></script>
+</body>
+</html>
