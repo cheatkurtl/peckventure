@@ -1,0 +1,582 @@
+// ============================================================
+//  PECKVENTURE 3D – Hauptprogramm
+// ============================================================
+/* global T, cv, ctx, VW, VH, resize, text, textW, wrapText, keys, kp, mouse, endInput, Snd, opts, saveOpts, clamp, rnd, pick,
+   IT, BEAKS, ARMORS, WINGS, UPG, AIR, LEAVES, GRASS, TALLGRASS, SLEEPNEST, spriteFromMap */
+import * as THREE from 'three';
+import './blocks.js';
+import { World, WX, WZ, WY, SEA, BIOMES } from './world.js';
+import { RT, WATER, OPAQ } from './blocks.js';
+import { R } from './render.js';
+import { G, addItem, countItem, toast, titleCard, floatText, Parts, stat, statMax } from './state.js';
+import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respawn, look, cam, breakBlock } from './player.js';
+import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, projsUpdate, drumShock, hurtEnemy, NPC, removeEnemy } from './enemies.js';
+import { trySummon, BOSS_INFO } from './bosses.js';
+import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
+import { Menu3D } from './menu.js';
+
+const VERSION = '2.0';
+const DESKTOP = !!window.peckDesktop;
+
+// ---------- IndexedDB ----------
+const DB = {
+  db: null,
+  open() { return new Promise(res => { try { const r = indexedDB.open('peckventure3d', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => { this.db = r.result; res(true); }; r.onerror = () => res(false); } catch (e) { res(false); } }); },
+  put(k, v) { return new Promise(res => { if (!this.db) return res(false); const tx = this.db.transaction('s', 'readwrite'); tx.objectStore('s').put(v, k); tx.oncomplete = () => res(true); tx.onerror = () => res(false); }); },
+  get(k) { return new Promise(res => { if (!this.db) return res(null); const tx = this.db.transaction('s', 'readonly'); const r = tx.objectStore('s').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); },
+  del(k) { return new Promise(res => { if (!this.db) return res(false); const tx = this.db.transaction('s', 'readwrite'); tx.objectStore('s').delete(k); tx.oncomplete = () => res(true); }); },
+};
+
+const TIPS = [
+  'Halte W an einem Stamm, um dich festzukrallen und zu klettern.',
+  'Leertaste in der Luft: flattern. Halten: gleiten.',
+  'Q schleudert deine Zunge: Larven aus Morschholz, Harz aus Stämmen.',
+  'Pickst du einen Baum an der Wurzel, fällt der ganze Baum.',
+  'Am Stamm lässt F eine Schockwelle durch den Wald rollen.',
+  'Bernstein glüht im Gestein - er ist die Währung bei Kuno.',
+  'Nachts kannst du in deiner Schlafhöhle bis zum Morgen schlafen.',
+  'V wechselt in die Ich-Perspektive. Shift + Mausrad zoomt die Kamera.',
+  'Goldkäfer fliehen - aber sie tragen Schätze.',
+  'Tief unten leuchten Kristalle. Dafür brauchst du einen Eisenschnabel.',
+];
+
+// ---------- Wetter ----------
+const Weather = {
+  rain: 0, target: 0, t: 0, mesh: null, drops: [], flashT: 0,
+  init(scene) {
+    const n = 700;
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, 0.45, 0.02), new THREE.MeshBasicMaterial({ color: 0xa8c8f0, transparent: true, opacity: 0.55 }), n);
+    this.mesh.frustumCulled = false; this.mesh.count = 0; scene.add(this.mesh);
+    this.drops = []; for (let i = 0; i < n; i++) this.drops.push([rnd(-14, 14), rnd(0, 18), rnd(-14, 14), rnd(0.8, 1.2)]);
+    this.dm = new THREE.Object3D();
+  },
+  reset() { this.rain = 0; this.target = 0; this.t = 60 * 60 * 3; },
+  update(P) {
+    if (--this.t <= 0) {
+      this.t = 60 * 60 * (2 + Math.random() * 4);
+      this.target = Math.random() < 0.35 ? rnd(0.5, 1) : 0;
+      if (this.target > 0) toast(isNightT() ? 'Ein Gewitter zieht auf...' : 'Es beginnt zu regnen.', '#9ad0ff');
+    }
+    this.rain += (this.target - this.rain) * 0.004;
+    if (this.rain > 0.6 && isNightT() && Math.random() < 0.002) { this.flashT = 12; setTimeout(() => Snd.play('boom'), 400 + Math.random() * 900); }
+    if (this.flashT > 0) this.flashT--;
+    R.uniforms.uFlash.value = this.flashT > 0 ? (this.flashT % 4 < 2 ? 0.9 : 0.3) : 0;
+    // Tropfen um die Kamera
+    const c = R.camera.position, n = Math.floor(this.drops.length * this.rain);
+    const snow = World.biomeAt(c.x, c.z) === 2;
+    let i = 0;
+    if (n > 0) for (let k = 0; k < n; k++) {
+      const d = this.drops[k];
+      d[1] -= (snow ? 0.06 : 0.5) * d[3];
+      if (snow) { d[0] += Math.sin(G.frame * 0.02 + k) * 0.01; }
+      if (d[1] < -8) { d[1] = rnd(10, 18); d[0] = rnd(-14, 14); d[2] = rnd(-14, 14); }
+      const x = c.x + d[0], y = c.y + d[1], z = c.z + d[2];
+      const hx = Math.floor(x), hz = Math.floor(z);
+      if (hx < 0 || hz < 0 || hx >= WX || hz >= WZ || World.height[hz * WX + hx] >= y) continue;
+      this.dm.position.set(x, y, z); this.dm.scale.set(snow ? 4 : 1, snow ? 0.12 : 1, snow ? 4 : 1); this.dm.updateMatrix();
+      this.mesh.setMatrixAt(i++, this.dm.matrix);
+    }
+    this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.material.color.set(snow ? 0xffffff : 0xa8c8f0);
+    // Vogelgesang / Eulen
+    if (G.frame % 240 === 0 && P.y > World.surfaceY(P.x, P.z) - 4 && Math.random() < 0.4) {
+      if (!isNightT() && this.rain < 0.3) Snd.play('bird'); else if (isNightT()) Snd.play('owlFar');
+    }
+  },
+};
+
+// ---------- Hooks für Spieler-Aktionen ----------
+const hooks = {
+  invOpen: false,
+  hitEnemy(e, dmg, P, light) { if (e === G.boss) G.boss.hurt(dmg, P); else hurtEnemy(e, dmg, P, light); },
+  spawnDrop, lootNest,
+  drumShock,
+  rebuildModel() { attachModel(G.P); },
+  sleep(tg) { Main.sleep(tg); },
+  useItem(P, slot, it) {
+    if (it.heal) {
+      if (P.hp >= P.maxhp) { toast('Du bist satt.', '#c9e88a'); return; }
+      P.hp = Math.min(P.maxhp, P.hp + it.heal); slot.n--; if (!slot.n) P.inv[P.sel] = null;
+      Snd.play('eat'); floatText(P.x, P.y + 0.9, P.z, '+' + it.heal, '#9ee07a'); stat('eaten');
+      Parts.burst(P.x, P.y + 0.5, P.z, '#9ee07a', 6, 1.5);
+    } else if (it.use === 'maxhp') {
+      if (P.maxhp >= 300) { toast('Dein Herz ist schon riesig.', '#ffb070'); return; }
+      P.maxhp += 20; P.hp += 20; slot.n--; if (!slot.n) P.inv[P.sel] = null;
+      Snd.play('heal'); toast('+20 maximales Leben!', '#ff8a9a');
+    } else if (it.summon) {
+      if (trySummon(it.summon, P)) { slot.n--; if (!slot.n) P.inv[P.sel] = null; }
+    }
+  },
+};
+
+export const Main = {
+  state: 'menu', screen: 'main', paused: false, pauseScreen: 'main', gen: null, genMsg: '', genP: 0, tip: TIPS[0], tipT: 0,
+  hasSave: false, info: null, savedFlash: 0, autosaveT: 0, last: 0, acc: 0, menuT: 0, logo: null,
+
+  async boot() {
+    resize();
+    R.init(document.getElementById('gl'));
+    G.scene = R.scene;
+    Parts.init(R.scene);
+    Weather.init(R.scene);
+    UI.init(); Ach.load();
+    Menu3D.build();
+    const bg = this.makeMenuBg(); Menu3D.scene.background = bg;
+    this.menuPass();
+    await DB.open();
+    this.info = await DB.get('info');
+    this.hasSave = !!this.info;
+    this.tip = pick(TIPS);
+    Snd.setTrack('menu');
+    // Maus-Blick per Pointer-Lock
+    addEventListener('mousemove', e => {
+      if (document.pointerLockElement === cv) { look.dx += e.movementX; look.dy += e.movementY; }
+      else if (this.noLock && this.state === 'game' && !this.paused && !UI.blocking()) { look.dx += e.movementX * 1.4; look.dy += e.movementY * 1.4; }
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (!this.noLock && document.pointerLockElement !== cv && this.state === 'game' && !UI.blocking() && !G.P.dead && !this.paused && !G.sleepT) { this.paused = true; this.pauseScreen = 'main'; }
+    });
+    cv.addEventListener('mousedown', () => { if (this.state === 'game' && !this.paused && !UI.blocking() && !this.locked()) this.lock(); });
+    const loop = now => {
+      const dtMs = Math.min(100, now - (this.last || now)); this.last = now;
+      this.acc += dtMs;
+      let steps = 0;
+      const edges = { lp: mouse.lp, rp: mouse.rp, mp: mouse.mp, wheel: mouse.wheel };
+      while (this.acc >= 1000 / 60 && steps < 4) { this.update(1 / 60); endInput(); this.acc -= 1000 / 60; steps++; }
+      if (steps === 4) this.acc = 0;
+      if (steps > 0) { Object.assign(mouse, edges); this.render(dtMs / 1000); mouse.lp = mouse.rp = mouse.mp = false; mouse.wheel = 0; }
+      else { Object.assign(mouse, { lp: false, rp: false, mp: false, wheel: 0 }); this.render(dtMs / 1000); Object.assign(mouse, edges); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    const q = /quick(\d*)/.exec(location.hash);
+    if (q) this.newWorld(+q[1] || 12345);
+  },
+  // Maus fangen; geht das nicht (eingebettete Fenster, manche Browser), steuert die Mausbewegung trotzdem die Kamera
+  locked() { return this.noLock || document.pointerLockElement === cv; },
+  lock() {
+    if (this.noLock) return;
+    const fail = () => { this.noLock = true; toast('Maus kann nicht gefangen werden - bewege die Maus zum Umschauen.', '#c9e88a'); };
+    try {
+      const p = cv.requestPointerLock({ unadjustedMovement: true });
+      if (p && p.catch) p.catch(() => { try { const p2 = cv.requestPointerLock(); if (p2 && p2.catch) p2.catch(fail); } catch (e) { fail(); } });
+    } catch (e) { try { cv.requestPointerLock(); } catch (e2) { fail(); } }
+  },
+  unlock() { if (document.pointerLockElement) document.exitPointerLock(); },
+  makeMenuBg() {
+    const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#3a4a8a'); gr.addColorStop(0.45, '#c87a6a'); gr.addColorStop(0.75, '#f0a070'); gr.addColorStop(1, '#f0c890');
+    g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  },
+  menuPass() { R.composer.passes[0].scene = Menu3D.scene; this.inMenuScene = true; },
+  gamePass() { R.composer.passes[0].scene = R.scene; this.inMenuScene = false; },
+
+  // ---------- Spielstart ----------
+  newWorld(seed) {
+    this.state = 'loading'; this.unlock();
+    this.gen = World.generate(seed || ((Math.random() * 1e9) | 0));
+    this.genMsg = 'Samen werden gepflanzt'; this.genP = 0; this.loadPhase = 'gen';
+    this.fresh = true;
+  },
+  async continueGame() {
+    this.state = 'loading'; this.genMsg = 'Spielstand wird geladen'; this.genP = 0.1; this.loadPhase = 'wait';
+    const data = await DB.get('save');
+    if (!data) { toast('Kein Spielstand gefunden.', '#ff9c7a'); this.state = 'menu'; return; }
+    setTimeout(() => {
+      try {
+        World.deserialize(data.world, data.meta);
+        Object.assign(G, { time: data.time, day: data.day, bosses: data.bosses, won: data.won, winShown: data.won, winAck: data.winAck !== false, playTime: data.playTime || 0, kills: data.kills || 0, stats: data.stats || {}, quest: data.quest || 0 });
+        const P = newPlayer(); Object.assign(P, data.P);
+        this.fresh = false; this.pendingP = P;
+        this.loadPhase = 'mesh'; this.genMsg = 'Wald wird aufgebaut';
+      } catch (e) { console.error(e); toast('Spielstand beschädigt.', '#ff9c7a'); this.state = 'menu'; }
+    }, 30);
+  },
+  startGame() {
+    // alte Objekte aufräumen
+    for (const e of G.enemies.slice()) removeEnemy(e);
+    for (const d of G.drops) G.scene.remove(d.sprite);
+    if (G.boss) G.boss.remove();
+    Object.assign(G, { enemies: [], drops: [], projs: [], boss: null, toasts: [], texts: [], title: null, frame: 0, shake: 0, sleepT: 0 });
+    if (this.fresh) {
+      Object.assign(G, { time: 0.3, day: 1, stats: {}, quest: 0, bosses: { queen: 0, owl: 0, worm: 0, hawk: 0 }, won: false, winShown: false, winAck: false, playTime: 0, kills: 0 });
+      G.P = newPlayer();
+      titleCard('Peckventure', 'Ein neuer Morgen im ' + BIOMES[World.biomeAt(World.spawn[0], World.spawn[2])].n, '#ffe08a');
+      setTimeout(() => toast('Tipp: Tab öffnet Rucksack und Werkbank. Klick ins Spiel, um die Maus zu fangen.', '#c9e88a'), 4500);
+    } else G.P = this.pendingP;
+    attachModel(G.P);
+    NPC.init();
+    UI.buildMap();
+    World.onChange = (x, y, z) => UI.mapUpdateAround(x, z);
+    // Startblick: Kamera mit freiem Raum dahinter
+    cam.pitch = -0.2; cam.cx = 0; cam.curDist = 0;
+    let best = 0, bestD = -1;
+    for (let i = 0; i < 16; i++) {
+      const yw = i / 16 * Math.PI * 2, dx = Math.sin(yw), dz = Math.cos(yw);
+      const h = World.raycast(G.P.x, G.P.y + 0.6, G.P.z, dx, 0.2, dz, 6, id => OPAQ[id] === 1);
+      const d = h ? h.t : 6;
+      if (d > bestD + 0.01) { bestD = d; best = yw; }
+    }
+    cam.yaw = best; G.P.yaw = best + Math.PI;
+    UI.inv = UI.map = UI.shop = false; UI.held = null;
+    this.paused = false; this.state = 'game'; this.autosaveT = 0; Weather.reset();
+    this.gamePass();
+    Snd.setTrack('day');
+    this.lock();
+  },
+  async save(silent) {
+    const P = G.P;
+    if (!P || P.dead) return;
+    const data = {
+      v: 1, world: World.serialize(), meta: { seed: World.seed, spawn: World.spawn, rooms: World.rooms },
+      time: G.time, day: G.day, bosses: G.bosses, won: G.won, winAck: G.winAck, playTime: G.playTime, kills: G.kills, stats: G.stats, quest: G.quest,
+      P: { x: P.x, y: P.y, z: P.z, hp: Math.max(1, P.hp), maxhp: P.maxhp, inv: P.inv, beak: P.beak, armor: P.armor, wings: P.wings, spawn: P.spawn, sel: P.sel, yaw: P.yaw },
+    };
+    const ok = await DB.put('save', data);
+    this.info = { day: G.day, bosses: Object.values(G.bosses).reduce((a, b) => a + b, 0), time: Date.now(), quest: G.quest };
+    await DB.put('info', this.info);
+    this.hasSave = true;
+    if (ok) this.savedFlash = 120; else if (!silent) toast('Speichern fehlgeschlagen!', '#ff6a5a');
+  },
+  sleep(tg) {
+    const P = G.P;
+    P.spawn = [tg.x, tg.y + 1, tg.z];
+    const near = G.enemies.some(e => e.type !== 'goldbeetle' && Math.hypot(e.x - P.x, e.z - P.z) < 14);
+    if (isNightT() && !G.boss && !near && !G.sleepT) { G.sleepT = 150; Snd.play('heal'); stat('slept'); }
+    else if (isNightT()) { toast(G.boss ? 'Du kannst nicht schlafen, solange ein Boss wütet.' : 'Feinde in der Nähe - an Schlaf ist nicht zu denken.', '#ff9c7a'); Snd.play('fail'); }
+    else { toast('Schlafhöhle gewählt: Hier wachst du künftig auf. Nachts kannst du hier schlafen.', '#ffe08a'); Snd.play('heal'); }
+  },
+
+  // ---------- Update ----------
+  update(dt) {
+    if (++this.tipT > 60 * 8) { this.tipT = 0; this.tip = pick(TIPS); }
+    if (this.savedFlash > 0) this.savedFlash--;
+    if (this.state === 'loading') { this.loadingUpdate(); return; }
+    if (this.state === 'menu') { if (kp.Escape && this.screen !== 'main') this.screen = 'main'; return; }
+    this.gameUpdate(dt);
+  },
+  loadingUpdate() {
+    if (this.loadPhase === 'gen' && this.gen) {
+      const t0 = performance.now();
+      while (performance.now() - t0 < 30) {
+        const r = this.gen.next();
+        if (r.done) { this.gen = null; this.loadPhase = 'mesh'; this.genMsg = 'Wald wird aufgebaut'; break; }
+        [this.genMsg, this.genP] = r.value;
+      }
+    } else if (this.loadPhase === 'mesh') {
+      const s = this.fresh ? World.spawn : [this.pendingP.x, 0, this.pendingP.z];
+      R.buildBudget = 25;
+      R.updateChunks(s[0], s[2]);
+      const p = R.pendingNear(s[0], s[2]);
+      this.genP = 0.9 + p * 0.1;
+      if (p >= 1) { R.buildBudget = 6; this.startGame(); }
+    }
+  },
+  gameUpdate(dt) {
+    const P = G.P;
+    if (kp.Escape) {
+      if (UI.map) UI.map = false;
+      else if (UI.shop) UI.shop = false;
+      else if (UI.inv) { UI.closeInventory(P); }
+      else { this.paused = !this.paused; this.pauseScreen = 'main'; if (!this.paused) this.lock(); }
+      if (!this.paused && !UI.blocking()) this.lock(); else this.unlock();
+    }
+    if (this.paused) return;
+    if (G.winShown && !G.winAck) return;
+    if ((kp.Tab || kp.KeyI) && !UI.shop) { if (UI.inv) { UI.closeInventory(P); this.lock(); } else { UI.inv = true; this.unlock(); } }
+    if (kp.KeyM && !UI.shop) { UI.map = !UI.map; if (UI.map) this.unlock(); else if (!UI.blocking()) this.lock(); }
+    if (kp.KeyE && !UI.inv && !UI.map) {
+      if (UI.shop) { UI.shop = false; this.lock(); }
+      else if (NPC.near(P)) { UI.shop = true; this.unlock(); Snd.play('bird'); NPC.k.say = G.stats.traded ? 'Wieder da? Schau, was ich habe!' : 'Ein Specht! Lass uns handeln.'; NPC.k.sayT = 180; }
+    }
+    if (UI.shop && !NPC.near(P)) { UI.shop = false; this.lock(); }
+    hooks.invOpen = UI.inv;
+    // Schlafen
+    if (G.sleepT > 0) {
+      G.sleepT--; G.frame++;
+      if (G.sleepT === 75) {
+        if (G.time > 0.5) { G.day++; stat('days'); }
+        G.time = 0.24; P.hp = P.maxhp;
+        for (const e of G.enemies.slice()) if (e.type !== 'goldbeetle') removeEnemy(e);
+        Weather.target = 0; this.save(true);
+      }
+      if (G.sleepT === 0) titleCard('Guten Morgen', 'Tag ' + G.day + ' - ausgeruht und geheilt', '#ffe08a');
+      updateCamera(P, dt); playerVisual(P, dt);
+      return;
+    }
+    G.frame++; G.playTime++;
+    G.time += 1 / (60 * 60 * 12);
+    if (G.time >= 1) { G.time -= 1; G.day++; stat('days'); toast('Tag ' + G.day + ' beginnt.', '#ffe08a'); }
+    if (P.dead) { if (P.deadT > 90 && (mouse.lp || kp.Space)) { respawn(P); this.lock(); } }
+    playerUpdate(P, dt, UI.blocking() || !this.locked(), hooks);
+    // Gleitstatistik
+    if (P.gliding) { this.glideRun = (this.glideRun || 0) + 1; statMax('glideMax', this.glideRun); } else this.glideRun = 0;
+    if (P.y < 20) G.stats.deep = 1; if (P.y < 10) G.stats.deep10 = 1;
+    const night = isNightT();
+    for (const e of G.enemies.slice()) enemyUpdate(e, dt, P, night);
+    if (G.boss) G.boss.update(dt, P);
+    projsUpdate(dt, P);
+    dropsUpdate(dt, P);
+    NPC.update(P, dt, UI.shop);
+    Parts.update(dt);
+    for (const t of G.texts) { t.y += t.vy * dt; t.life--; }
+    G.texts = G.texts.filter(t => t.life > 0);
+    for (const t of G.toasts) t.t--;
+    G.toasts = G.toasts.filter(t => t.t > 0);
+    if (G.title && --G.title.t <= 0) G.title = null;
+    for (const p of Ach.pop) p.t--; Ach.pop = Ach.pop.filter(p => p.t > 0);
+    spawnTick(P, night);
+    Weather.update(P);
+    this.ambient(P, night);
+    if (G.frame % 20 === 0) questsUpdate(P);
+    if (G.frame % 60 === 0) Ach.check();
+    updateCamera(P, dt);
+    playerVisual(P, dt);
+    // Musik
+    const under = P.y < World.surfaceY(P.x, P.z) - 10;
+    Snd.setTrack(G.boss && G.boss.state !== 'flee' ? 'boss' : under ? 'cave' : night ? 'night' : 'day');
+    if (++this.autosaveT > 60 * 180) { this.autosaveT = 0; this.save(true); }
+  },
+  ambient(P, night) {
+    // fallende Blätter aus Baumkronen, Glühwürmchen nachts
+    for (let i = 0; i < 3; i++) {
+      const x = Math.floor(P.x + rnd(-14, 14)), z = Math.floor(P.z + rnd(-14, 14)), y = Math.floor(P.y + rnd(-2, 12));
+      const id = World.get(x, y, z);
+      if (RT[id] === 2 && World.get(x, y - 1, z) === AIR && Math.random() < 0.35) Parts.add(x + Math.random(), y - 0.05, z + Math.random(), rnd(-0.3, 0.3), 0, rnd(-0.3, 0.3), T3col(id), 0.07, 260, { grav: 0.35, drag: 0.995 });
+    }
+    if (night && Math.random() < 0.25) {
+      const x = P.x + rnd(-12, 12), z = P.z + rnd(-12, 12), y = World.topSolid(x, z) + rnd(1, 3);
+      if (Math.abs(y - P.y) < 10 && World.get(Math.floor(x), Math.floor(y), Math.floor(z)) === AIR) Parts.add(x, y, z, rnd(-0.3, 0.3), rnd(-0.1, 0.2), rnd(-0.3, 0.3), '#e8ff8a', 0.05, 200, { grav: -0.02, drag: 0.99, glow: true });
+    }
+  },
+
+  // ---------- Zeichnen ----------
+  render(dt) {
+    ctx.clearRect(0, 0, VW, VH);
+    ctx.imageSmoothingEnabled = false;
+    if (this.state === 'game') {
+      const P = G.P;
+      const env = R.setTime(G.time, Weather.rain, R.camera.position);
+      void env;
+      R.updateChunks(P.x, P.z);
+      this.updateDamageOverlay();
+      R.render(this.paused ? 0 : dt, R.camera.position);
+      this.drawGameUI(P);
+    } else {
+      const peckHit = Menu3D.update(R.camera, dt);
+      if (peckHit && this.state === 'menu' && this.screen === 'main' && Math.random() < 0.3) Snd.play('peckWood');
+      R.composer.render();
+      if (this.state === 'menu') this.drawMenu(); else this.drawLoading();
+    }
+    if (this.savedFlash > 0) { ctx.globalAlpha = Math.min(1, this.savedFlash / 30); text('Gespeichert', VW - 8, VH - 12, '#9ee07a', 1, 2); ctx.globalAlpha = 1; }
+    const showCursor = this.state !== 'game' || this.paused || UI.blocking() || (G.winShown && !G.winAck) || !this.locked();
+    if (showCursor && mouse.x >= 0) {
+      if (UI.held) UI.item(UI.held, Math.round(mouse.x) - 4, Math.round(mouse.y) - 4, 18);
+      ctx.drawImage(UI.cursor, Math.round(mouse.x), Math.round(mouse.y));
+    }
+  },
+  // Risse auf dem angepickten Block
+  updateDamageOverlay() {
+    if (!this.crack) {
+      this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false }));
+      this.crackWire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), new THREE.LineBasicMaterial({ color: 0x1a0c06, transparent: true, opacity: 0.55 }));
+      R.scene.add(this.crack); R.scene.add(this.crackWire);
+    }
+    const tg = G.P.target;
+    if (tg && tg.kind === 'block' && !UI.blocking() && !this.paused) {
+      this.crackWire.visible = true; this.crackWire.position.set(tg.x + 0.5, tg.y + 0.5, tg.z + 0.5);
+      const d = World.dmg.get(World.idx(tg.x, tg.y, tg.z));
+      const t = T_(tg.id);
+      if (d && t) { this.crack.visible = true; this.crack.position.copy(this.crackWire.position); this.crack.material.opacity = 0.12 + 0.45 * Math.min(1, d / t.hard); }
+      else this.crack.visible = false;
+    } else { this.crackWire.visible = false; this.crack.visible = false; }
+  },
+  drawGameUI(P) {
+    if (G.sleepT > 0) {
+      const t = G.sleepT, a = t > 75 ? (150 - t) / 40 : t / 50;
+      UI.drawHUD(P);
+      ctx.fillStyle = `rgba(8,8,20,${clamp(a, 0, 1).toFixed(2)})`; ctx.fillRect(0, 0, VW, VH);
+      if (t > 40 && t < 130) { ctx.globalAlpha = clamp(Math.min(t - 40, 130 - t) / 20, 0, 1); text('Z z z', VW / 2, VH / 2 - 4 - (t % 30) / 10, '#c9d4ff', 2, 1); ctx.globalAlpha = 1; }
+      return;
+    }
+    // Unterwasser-Tönung
+    if (R.uniforms.uUnder.value) { ctx.fillStyle = 'rgba(20,60,120,0.25)'; ctx.fillRect(0, 0, VW, VH); }
+    UI.drawHUD(P);
+    this.drawAchPopups();
+    if (UI.shop && !UI.inv) { UI.drawShop(P); UI.drawTooltip(P); }
+    if (UI.inv) { UI.drawInventory(P, hooks); UI.drawTooltip(P); }
+    if (UI.map) UI.drawMap(P);
+    if (!UI.blocking() && !this.paused && !this.locked() && !P.dead) {
+      ctx.fillStyle = 'rgba(10,6,4,0.45)'; ctx.fillRect(0, VH / 2 - 14, VW, 22);
+      text('Klicke ins Spiel, um zu spielen', VW / 2, VH / 2 - 6, COL.gold, 1, 1, '#000');
+    }
+    if (G.winShown && !G.winAck) this.drawVictory();
+    if (this.paused) this.drawPause();
+  },
+  drawAchPopups() {
+    let y = 112;
+    for (const p of Ach.pop) {
+      const a = Math.min(1, p.t / 30, (300 - p.t) / 15);
+      ctx.globalAlpha = clamp(a, 0, 1);
+      const w = 150, x = VW - w - 8;
+      UI.panel(x, y, w, 26);
+      text('Erfolg!', x + 8, y + 6, COL.gold, 1, 0);
+      text(p.a.n, x + 8, y + 15, COL.ink, 1, 0);
+      ctx.globalAlpha = 1; y += 32;
+    }
+  },
+  drawVictory() {
+    ctx.fillStyle = 'rgba(10,6,4,0.65)'; ctx.fillRect(0, 0, VW, VH);
+    const w = 280, h = 140, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    UI.panel(x, y, w, h, 'Sieg!');
+    text('Der Himmel gehört wieder den Spechten!', VW / 2, y + 16, COL.gold, 1, 1);
+    const lines = wrapText('Der Habichtkönig ist besiegt. Der Wald atmet auf, und überall hörst du das Trommeln deiner Artgenossen. Die Welt bleibt offen - spiel weiter, so lange du willst.', w - 30);
+    lines.forEach((l, i) => text(l, VW / 2, y + 34 + i * 10, COL.ink, 1, 1));
+    const mins = Math.floor(G.playTime / 3600);
+    text('Spielzeit ' + mins + ' Min. · ' + G.kills + ' Gegner · Tag ' + G.day, VW / 2, y + h - 38, COL.dim, 1, 1);
+    if (UI.btn(VW / 2 - 50, y + h - 24, 100, 16, 'Weiterspielen')) { G.winAck = true; this.lock(); }
+  },
+  drawPause() {
+    ctx.fillStyle = 'rgba(10,6,4,0.55)'; ctx.fillRect(0, 0, VW, VH);
+    if (this.pauseScreen === 'controls') { if (this.drawControls()) this.pauseScreen = 'main'; return; }
+    if (this.pauseScreen === 'options') { if (this.drawOptions()) this.pauseScreen = 'main'; return; }
+    if (this.pauseScreen === 'ach') { if (this.drawAch()) this.pauseScreen = 'main'; return; }
+    const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }], ['Speichern', () => this.save()], ['Speichern & Menü', async () => { await this.save(); this.toMenu(); }]];
+    if (DESKTOP) items.push(['Spiel beenden', async () => { await this.save(true); window.peckDesktop.quit(); }]);
+    const w = 150, h = items.length * 20 + 26, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    UI.panel(x, y, w, h, 'Pause');
+    items.forEach(([l, f], i) => { if (UI.btn(x + 12, y + 12 + i * 20, w - 24, 16, l)) f(); });
+  },
+  toMenu() {
+    this.state = 'menu'; this.screen = 'main'; this.paused = false; this.unlock();
+    for (const e of G.enemies.slice()) removeEnemy(e);
+    if (G.boss) G.boss.remove();
+    R.clearSections();
+    this.menuPass(); Snd.setTrack('menu');
+  },
+  drawControls() {
+    const rows = [
+      ['W A S D', 'Laufen (relativ zur Kamera)'], ['Maus', 'Umschauen'], ['Leertaste', 'Springen · in der Luft flattern · halten: gleiten'],
+      ['W am Stamm', 'Festkrallen, W/S klettern, A/D um den Stamm'], ['Linksklick', 'Picken: Blöcke abbauen, angreifen'],
+      ['Rechtsklick', 'Block setzen · essen · benutzen · schlafen'], ['Q / Mittelklick', 'Zunge: Larven, Harz, Beute greifen'],
+      ['F (am Stamm)', 'Trommelwirbel: Schockwelle'], ['1-0 / Mausrad', 'Schnellleiste'], ['Tab / I', 'Rucksack und Werkbank'],
+      ['E', 'Mit Kuno handeln'], ['M', 'Karte'], ['V', 'Ich-Perspektive'], ['Shift + Mausrad', 'Kamera-Abstand'], ['Esc', 'Pause'],
+    ];
+    const w = Math.min(340, VW - 20), h = rows.length * 11 + 40, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    UI.panel(x, y, w, h, 'Steuerung');
+    rows.forEach(([k, d], i) => { text(k, x + 12, y + 12 + i * 11, COL.gold, 1, 0); text(d, x + 100, y + 12 + i * 11, COL.ink, 1, 0); });
+    return UI.btn(x + w / 2 - 40, y + h - 22, 80, 15, 'Zurück') || kp.Escape;
+  },
+  drawOptions() {
+    const w = 260, h = 196, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    UI.panel(x, y, w, h, 'Optionen');
+    let yy = y + 14;
+    const row = (l) => { text(l, x + 12, yy, COL.ink, 1, 0); };
+    row('Musik'); opts.music = UI.slider(x + 120, yy + 2, 120, opts.music, 'mu'); yy += 16;
+    row('Effekte'); opts.sfx = UI.slider(x + 120, yy + 2, 120, opts.sfx, 'sf'); yy += 16;
+    row('Mausempfindlichkeit'); opts.sens3 = 0.3 + UI.slider(x + 120, yy + 2, 120, ((opts.sens3 || 1) - 0.3) / 2.2, 'se') * 2.2; yy += 16;
+    row('Sichtfeld ' + Math.round(opts.fov3 || 72)); const fv = 55 + UI.slider(x + 120, yy + 2, 120, ((opts.fov3 || 72) - 55) / 45, 'fv') * 45; if (Math.abs(fv - (opts.fov3 || 72)) > 0.5) { opts.fov3 = fv; R.camera.fov = fv; R.camera.updateProjectionMatrix(); } yy += 18;
+    const rds = [64, 96, 128, 160, 192];
+    row('Sichtweite'); if (UI.btn(x + 120, yy - 3, 120, 13, (opts.rd3 || 112) + ' Blöcke')) { const i = rds.indexOf(opts.rd3 || 112); opts.rd3 = rds[(i + 1) % rds.length]; R.applyOpts(); } yy += 17;
+    const res = [0.6, 0.75, 1];
+    row('Auflösung'); if (UI.btn(x + 120, yy - 3, 120, 13, Math.round((opts.res3 || 1) * 100) + ' %')) { const i = res.indexOf(opts.res3 || 1); opts.res3 = res[(i + 1) % res.length]; R.applyOpts(); } yy += 17;
+    row('Leuchten (Bloom)'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.bloom3 === false ? 'Aus' : 'An')) { opts.bloom3 = opts.bloom3 === false; R.applyOpts(); } yy += 17;
+    row('Bildschirmwackeln'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.shake === false ? 'Aus' : 'An')) opts.shake = opts.shake === false; yy += 17;
+    row('Maus Y umkehren'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.invY3 ? 'An' : 'Aus')) opts.invY3 = !opts.invY3; yy += 17;
+    Snd.applyVol && Snd.applyVol();
+    const back = UI.btn(x + w / 2 - 40, y + h - 20, 80, 14, 'Zurück') || kp.Escape;
+    if (back) saveOpts();
+    return back;
+  },
+  drawAch() {
+    const cols = VW >= 420 ? 2 : 1, cw = Math.floor(Math.min(220, (VW - 24) / cols)), rows = Math.ceil(ACH3.length / cols);
+    const rh = Math.min(22, Math.floor((VH - 70) / rows));
+    const w = cw * cols + 16, h = rows * rh + 36, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    UI.panel(x, y, w, h, 'Erfolge ' + Ach.count() + '/' + ACH3.length);
+    ACH3.forEach((a, i) => {
+      const cx = x + 8 + (i % cols) * cw, cy = y + 10 + Math.floor(i / cols) * rh;
+      const got = Ach.got[a.id];
+      ctx.fillStyle = got ? '#ffd76a' : '#3a2a1c'; ctx.fillRect(cx, cy + 2, 7, 7);
+      text(a.n, cx + 11, cy + 1, got ? COL.gold : COL.dim, 1, 0);
+      if (rh >= 18) text(a.d, cx + 11, cy + 10, got ? COL.ink : '#6a5a48', 1, 0, false);
+    });
+    return UI.btn(x + w / 2 - 40, y + h - 20, 80, 14, 'Zurück') || kp.Escape;
+  },
+
+  // ---------- Menü ----------
+  makeLogo() {
+    const s = 'PECKVENTURE', sc = 4;
+    const w = textW(s) * sc + 16, h = 7 * sc + 16;
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    const prev = window.ctx; // text() zeichnet auf ctx – wir zeichnen in eigenes Canvas über g
+    void prev;
+    text(s, w / 2, 8, '#2a140a', sc, 1, false, g);
+    for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [2, 2]]) text(s, w / 2 + dx, 8 + dy, '#2a140a', sc, 1, false, g);
+    const [c2, g2] = [document.createElement('canvas'), null]; void c2; void g2;
+    text(s, w / 2, 8, '#ffd76a', sc, 1, false, g);
+    g.globalCompositeOperation = 'source-atop';
+    const gr = g.createLinearGradient(0, 8, 0, 8 + 7 * sc); gr.addColorStop(0, '#fff0b0'); gr.addColorStop(0.5, '#ffb84a'); gr.addColorStop(1, '#d8602a');
+    g.fillStyle = gr; g.fillRect(0, 8, w, 7 * sc);
+    g.globalCompositeOperation = 'source-over';
+    return c;
+  },
+  drawMenu() {
+    this.menuT++;
+    if (!this.logo) this.logo = this.makeLogo();
+    ctx.fillStyle = 'rgba(20,10,6,0.18)'; ctx.fillRect(0, 0, VW, VH);
+    const lw = this.logo.width, lx = Math.round(VW / 2 - lw / 2), ly = Math.round(VH * 0.08 + Math.sin(this.menuT * 0.03) * 2);
+    ctx.drawImage(this.logo, lx, ly);
+    text('3D', lx + lw - 6, ly + this.logo.height - 4, '#9ee07a', 2, 2, '#1a0c06');
+    text('Ein Specht-Abenteuer in drei Dimensionen', VW / 2, ly + this.logo.height + 8, '#fff0d0', 1, 1, '#2a140a');
+    if (this.screen === 'controls') { if (this.drawControls()) this.screen = 'main'; return; }
+    if (this.screen === 'options') { if (this.drawOptions()) this.screen = 'main'; return; }
+    if (this.screen === 'ach') { if (this.drawAch()) this.screen = 'main'; return; }
+    if (this.screen === 'confirm') {
+      const w = 230, h = 70, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+      UI.panel(x, y, w, h, 'Neue Welt?');
+      text('Dein alter Spielstand wird überschrieben.', VW / 2, y + 14, COL.ink, 1, 1);
+      if (UI.btn(x + 14, y + h - 26, 90, 16, 'Ja, neu')) { this.screen = 'main'; this.newWorld(); }
+      if (UI.btn(x + w - 104, y + h - 26, 90, 16, 'Abbrechen')) this.screen = 'main';
+      return;
+    }
+    const signs = [];
+    if (this.hasSave) signs.push(['Weiterspielen', 'Tag ' + this.info.day + ' · Bosse ' + this.info.bosses + '/4', () => this.continueGame()]);
+    signs.push(['Neue Welt', null, () => { if (this.hasSave) this.screen = 'confirm'; else this.newWorld(); }]);
+    signs.push(['Steuerung', null, () => { this.screen = 'controls'; }]);
+    signs.push(['Optionen', null, () => { this.screen = 'options'; }]);
+    signs.push(['Erfolge', Ach.count() + '/' + ACH3.length, () => { this.screen = 'ach'; }]);
+    if (DESKTOP) signs.push(['Beenden', null, () => window.peckDesktop.quit()]);
+    const sw = 120, sh = 24, gap = 10;
+    const total = signs.length * (sh + gap);
+    let y = Math.round(Math.max(ly + this.logo.height + 26, VH / 2 - total / 2 + 20));
+    const x = Math.round(VW * 0.08);
+    signs.forEach(([l, sub, f], i) => {
+      const h = sub ? sh + 4 : sh;
+      if (UI.sign(x, y, sw, h, l, this.menuT * 0.2 + i, sub)) f();
+      y += h + gap;
+    });
+    const lines = wrapText('Tipp: ' + this.tip, Math.min(260, VW - 40));
+    lines.forEach((l, i) => text(l, VW / 2, VH - 18 - (lines.length - 1 - i) * 9, '#fff0d0', 1, 1, '#2a140a'));
+    text('v' + VERSION, VW - 6, VH - 10, 'rgba(255,240,208,0.6)', 1, 2, false);
+  },
+  drawLoading() {
+    ctx.fillStyle = 'rgba(14,8,6,0.82)'; ctx.fillRect(0, 0, VW, VH);
+    const w = Math.min(240, VW - 40), x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2);
+    text('Peckventure 3D', VW / 2, y - 40, COL.gold, 2, 1, '#000');
+    text(this.genMsg + '...', VW / 2, y - 14, COL.ink, 1, 1);
+    ctx.fillStyle = COL.wood0; ctx.fillRect(x - 2, y - 2, w + 4, 10);
+    ctx.fillStyle = '#2a1a10'; ctx.fillRect(x, y, w, 6);
+    ctx.fillStyle = COL.gold; ctx.fillRect(x, y, Math.round(w * this.genP), 6);
+    const lines = wrapText(this.tip, Math.min(260, VW - 40));
+    lines.forEach((l, i) => text(l, VW / 2, y + 26 + i * 9, COL.dim, 1, 1));
+  },
+};
+
+function T_(id) { return T[id]; }
+const leafCols = {};
+function T3col(id) { return leafCols[id] || (leafCols[id] = T[id].map || '#3f8a2e'); }
+
+window.PeckDbg = { cam, look, UI, NPC, Weather, spawnEnemy, trySummon }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
+Main.boot();
+void WY; void SEA; void addItem; void countItem; void spawnEnemy; void breakBlock; void BOSS_INFO; void QUESTS; void WATER; void IT; void BEAKS; void ARMORS; void WINGS; void UPG;

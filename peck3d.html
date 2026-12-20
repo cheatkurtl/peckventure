@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peckventure 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #120a06; overflow: hidden; }
+  #gl { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #game { position: fixed; left: 0; top: 0; display: block; image-rendering: pixelated; image-rendering: crisp-edges; cursor: none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="game"></canvas>
+<script src="js/core.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/data.js"></script>
+<script src="3d/dist/peck3d.js"></script>
+</body>
+</html>

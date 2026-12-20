@@ -1,0 +1,322 @@
+// ============================================================
+//  PECKVENTURE 3D – Gegner, Drops, Geschosse, Kuno
+// ============================================================
+/* global Snd, IT, T, pick, irnd, rnd, clamp, BEAKS, AIR */
+import * as THREE from 'three';
+import { World, WX, WZ, SEA } from './world.js';
+import { SOLID } from './blocks.js';
+import { moveEntity, freeAt } from './physics.js';
+import { G, addItem, canAdd, toast, floatText, Parts, stat, shake } from './state.js';
+import { buildEnemy, buildKuno } from './models.js';
+import { iconTexture } from './icons.js';
+import { hurtPlayer } from './player.js';
+
+export const ETYPES = {
+  beetle: { n: 'Borkenkäfer', hp: 22, dmg: 8, hw: 0.24, h: 0.36, spd: 1.3, ai: 'walk', drops: [['chitin', 1, 2, 0.85], ['larve', 1, 1, 0.15]], blood: '#8b5a30' },
+  minibeetle: { n: 'Käferbrut', hp: 14, dmg: 7, hw: 0.18, h: 0.26, spd: 2.2, ai: 'walk', drops: [['chitin', 1, 1, 0.3]], blood: '#b58a50' },
+  wasp: { n: 'Wespe', hp: 16, dmg: 10, hw: 0.16, h: 0.3, spd: 3.0, ai: 'fly', drops: [['stachel', 1, 1, 0.75]], fly: true, blood: '#f2c230' },
+  bat: { n: 'Fledermaus', hp: 20, dmg: 11, hw: 0.2, h: 0.3, spd: 3.4, ai: 'bat', drops: [['flughaut', 1, 2, 0.75]], fly: true, blood: '#6b5878' },
+  snake: { n: 'Natter', hp: 36, dmg: 13, hw: 0.2, h: 0.16, spd: 1.4, ai: 'walk', drops: [['schuppe', 1, 2, 0.8]], blood: '#5a9a3a' },
+  marten: { n: 'Marder', hp: 60, dmg: 18, hw: 0.28, h: 0.42, spd: 3.8, ai: 'leap', drops: [['marderzahn', 1, 1, 0.65]], blood: '#6b4a2e' },
+  spider: { n: 'Höhlenspinne', hp: 52, dmg: 17, hw: 0.3, h: 0.4, spd: 2.6, ai: 'leap', drops: [['seide', 1, 2, 0.8]], blood: '#4a2a62' },
+  goldbeetle: { n: 'Goldkäfer', hp: 30, dmg: 0, hw: 0.24, h: 0.36, spd: 3.2, ai: 'flee', drops: [['bernstein', 4, 7, 1], ['harz', 3, 5, 1], ['herzwurzel', 1, 1, 0.35], ['kristall', 1, 3, 0.4]], blood: '#ffd76a' },
+  hawklet: { n: 'Sperber', hp: 45, dmg: 20, hw: 0.26, h: 0.4, spd: 5.2, ai: 'fly', drops: [['flughaut', 1, 1, 0.3]], fly: true, blood: '#7d8794' },
+};
+
+export function spawnEnemy(type, x, y, z, minion) {
+  const d = ETYPES[type];
+  const e = Object.assign({ type, x, y, z, vx: 0, vy: 0, vz: 0, yaw: Math.random() * 6, flash: 0, t: irnd(0, 300), cd: 60, onGround: false, minion: !!minion, stepUp: !d.fly, wander: 0, kb: 0 }, d);
+  e.maxhp = e.hp;
+  e.model = buildEnemy(type);
+  G.scene.add(e.model.root);
+  G.enemies.push(e);
+  return e;
+}
+export function removeEnemy(e) { G.scene.remove(e.model.root); e.model.dispose(); G.enemies.splice(G.enemies.indexOf(e), 1); }
+
+export function hurtEnemy(e, dmg, src, light) {
+  const crit = Math.random() < 0.1;
+  if (crit) dmg = Math.round(dmg * 1.5);
+  e.hp -= dmg; e.flash = 8;
+  floatText(e.x, e.y + e.h + 0.3, e.z, (crit ? '!' : '') + dmg, crit ? '#ffd76a' : '#ffffff', crit);
+  if (src) { const dx = e.x - src.x, dz = e.z - src.z, l = Math.hypot(dx, dz) || 1; const k = light ? 2 : 5; e.vx = dx / l * k; e.vz = dz / l * k; if (!e.fly) e.vy = 3; e.kb = 12; }
+  Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 6, 2.5);
+  Snd.play('hit');
+  if (e.type === 'goldbeetle') Parts.burst(e.x, e.y + 0.3, e.z, '#ffe27a', 6, 2, { glow: true });
+  if (e.hp <= 0) killEnemy(e, src && src.drumKill);
+}
+export function killEnemy(e, drum) {
+  Snd.play('kill');
+  Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 18, 3.5);
+  for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x, e.y + 0.3, e.z);
+  if (Math.random() < 0.12) spawnDrop('larve', 1, e.x, e.y + 0.3, e.z);
+  if (e.type === 'goldbeetle') { toast('Goldkäfer erwischt! Was für ein Schatz.', '#ffd76a'); stat('gold'); }
+  G.kills++; stat('kill_' + e.type);
+  if (drum) stat('drumKills');
+  removeEnemy(e);
+}
+
+const near = (e, P) => Math.hypot(P.x - e.x, P.y - e.y, P.z - e.z);
+// Gegner schieben sich gegenseitig leicht auseinander
+function separate(e) {
+  for (const o of G.enemies) {
+    if (o === e) continue;
+    const dx = e.x - o.x, dz = e.z - o.z, d = Math.hypot(dx, dz), m = e.hw + o.hw + 0.1;
+    if (d < m && Math.abs(e.y - o.y) < 1) {
+      const f = (m - d) / m * 1.5;
+      if (d > 0.001) { e.vx += dx / d * f; e.vz += dz / d * f; } else { e.vx += Math.random() - 0.5; e.vz += Math.random() - 0.5; }
+    }
+  }
+}
+
+export function enemyUpdate(e, dt, P, night) {
+  e.t++;
+  if (e.flash > 0) e.flash--;
+  if (e.cd > 0) e.cd--;
+  if (e.kb > 0) e.kb--;
+  const dist = P.dead ? 999 : near(e, P);
+  const dx = P.x - e.x, dz = P.z - e.z, dl = Math.hypot(dx, dz) || 1;
+  // Verschwinden, wenn weit weg
+  if (dist > 90) { removeEnemy(e); return; }
+  if (e.fly) {
+    let tx = 0, ty = 0, tz = 0;
+    if (e.ai === 'bat') {
+      const chase = dist < 16 && (night || e.y < World.surfaceY(e.x, e.z) - 4);
+      if (chase) { tx = dx / dl; tz = dz / dl; ty = (P.y + 0.3 - e.y) * 0.6 + Math.sin(e.t * 0.2) * 1.2; }
+      else { tx = Math.sin(e.t * 0.03 + e.wander); tz = Math.cos(e.t * 0.027); ty = Math.sin(e.t * 0.05) * 0.6; }
+    } else if (e.type === 'hawklet') {
+      if (dist < 30) {
+        if (e.cd <= 0 && dist < 14) { e.dive = 40; e.cd = 150; Snd.play('screech'); }
+        if (e.dive > 0) { e.dive--; tx = dx / dl * 1.5; tz = dz / dl * 1.5; ty = (P.y + 0.3 - e.y) * 1.5; }
+        else { const a = e.t * 0.02; tx = Math.cos(a); tz = Math.sin(a); ty = (P.y + 6 - e.y) * 0.4; }
+      } else { tx = Math.cos(e.t * 0.01); tz = Math.sin(e.t * 0.01); ty = 0; }
+    } else { // Wespe
+      if (dist < 14) { tx = dx / dl; tz = dz / dl; ty = (P.y + 0.4 - e.y) * 0.8 + Math.sin(e.t * 0.15) * 0.6; }
+      else { tx = Math.sin(e.t * 0.02 + e.wander); tz = Math.cos(e.t * 0.023); ty = (World.surfaceY(e.x, e.z) + 3 - e.y) * 0.3; }
+    }
+    if (dl < e.hw + 0.5 && e.type !== 'hawklet') { tx *= 0.2; tz *= 0.2; }
+    separate(e);
+    if (e.kb <= 0) { e.vx += (tx * e.spd - e.vx) * 0.06; e.vy += (ty * e.spd * 0.6 - e.vy) * 0.06; e.vz += (tz * e.spd - e.vz) * 0.06; }
+    else { e.vx *= 0.9; e.vz *= 0.9; e.vy *= 0.9; }
+    moveEntity(e, dt);
+    if (e.hitX || e.hitZ) e.vy += 0.5;
+  } else {
+    let want = 0, wx = 0, wz = 0;
+    if (e.ai === 'flee') {
+      if (dist < 10) { wx = -dx / dl; wz = -dz / dl; want = 1; }
+      else { wx = Math.sin(e.t * 0.01 + e.wander); wz = Math.cos(e.t * 0.013); want = 0.3; }
+    } else if (dist < (e.ai === 'leap' ? 18 : 11) && !P.dead) { wx = dx / dl; wz = dz / dl; want = 1; }
+    else { if (e.t % 180 === 0) e.wander = Math.random() * 6.28; wx = Math.sin(e.wander); wz = Math.cos(e.wander); want = (e.t % 180) < 90 ? 0.35 : 0; }
+    if (dl < e.hw + 0.45 && e.ai !== 'flee') want = 0;
+    separate(e);
+    if (e.kb <= 0) { e.vx += (wx * e.spd * want - e.vx) * 0.15; e.vz += (wz * e.spd * want - e.vz) * 0.15; }
+    else { e.vx *= 0.92; e.vz *= 0.92; }
+    e.vy -= 21 * dt;
+    if (e.ai === 'leap' && e.onGround && dist < 5 && e.cd <= 0 && !P.dead) { e.vy = 6.5; e.vx = dx / dl * e.spd * 1.6; e.vz = dz / dl * e.spd * 1.6; e.cd = 90; Snd.play('jump'); }
+    if (e.onGround && (e.hitX || e.hitZ) && want > 0) e.vy = 6.2;
+    moveEntity(e, dt);
+    if (World.get(Math.floor(e.x), Math.floor(e.y + 0.1), Math.floor(e.z)) === 28) { e.vy = Math.max(e.vy, 1.5); }
+  }
+  if (Math.hypot(e.vx, e.vz) > 0.2) e.yaw = Math.atan2(e.vx, e.vz);
+  // Treffer am Spieler
+  if (e.dmg > 0 && !P.dead && dist < e.hw + 0.45 && Math.abs(P.y + 0.25 - (e.y + e.h / 2)) < e.h / 2 + 0.45) hurtPlayer(P, e.dmg, e);
+  // Modell
+  const M = e.model, r = M.root;
+  r.position.set(e.x, e.y, e.z);
+  let dy = e.yaw - r.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+  r.rotation.y += dy * 0.2;
+  const p = M.p;
+  if (p.wingL) { const a = Math.sin(e.t * (e.type === 'wasp' ? 1.6 : 0.5)) * 0.8; p.wingL.rotation.z = a; p.wingR.rotation.z = -a; }
+  if (e.type === 'snake') for (let i = 0; i < 6; i++) p['seg' + i].position.x = Math.sin(e.t * 0.2 - i * 0.9) * 0.08 * (Math.hypot(e.vx, e.vz) > 0.2 ? 1 : 0.3);
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1, '']) { const lg = p['leg' + i + s]; if (lg) lg.rotation.x = Math.sin(e.t * 0.5 + i) * 0.5 * (Math.hypot(e.vx, e.vz) > 0.2 ? 1 : 0); }
+  if (p.body && !e.fly) p.body.position.y = (p.body.userData.y0 ??= p.body.position.y) + (e.ai === 'leap' && !e.onGround ? 0.05 : 0);
+  M.shade(e.x, e.y + e.h, e.z, e.flash > 0 ? 0.8 : 0);
+}
+
+// ---------- Spawnen ----------
+export function spawnTick(P, night) {
+  if (G.frame % 40 || P.dead) return;
+  const depth = World.surfaceY(P.x, P.z) - P.y;
+  const cap = G.boss ? 2 : depth > 12 ? 8 : night ? 10 : 6;
+  if (G.enemies.filter(e => !e.minion).length >= cap || Math.random() < 0.3) return;
+  if (G.playTime < 60 * 20) return;
+  const a = Math.random() * Math.PI * 2, r = rnd(18, 34);
+  const x = Math.floor(P.x + Math.cos(a) * r), z = Math.floor(P.z + Math.sin(a) * r);
+  if (x < 2 || z < 2 || x >= WX - 2 || z >= WZ - 2) return;
+  let type, y;
+  if (depth < 10) {
+    y = World.topSolid(x, z) + 1;
+    if (y <= SEA) return;
+    const b = World.biomeAt(x, z);
+    if (night) type = pick(['marten', 'marten', 'bat', 'bat', 'beetle', 'spider']);
+    else if (b === 3) type = pick(['snake', 'snake', 'wasp', 'beetle']);
+    else if (b === 2) type = pick(['beetle', 'hawklet', 'wasp']);
+    else type = pick(['beetle', 'beetle', 'wasp', 'wasp', 'snake']);
+    if (!night && Math.random() < 0.05 && !G.enemies.some(e => e.type === 'goldbeetle')) { type = 'goldbeetle'; toast('Ein Goldkäfer! Schnapp ihn dir!', '#ffd76a'); }
+    if (type === 'hawklet' && G.enemies.some(e => e.type === 'hawklet')) type = 'wasp';
+    if (ETYPES[type].fly) y += irnd(2, 6);
+  } else {
+    const deep = P.y < 20;
+    type = deep ? pick(['spider', 'spider', 'bat', 'beetle']) : pick(['beetle', 'beetle', 'bat', 'snake', 'spider']);
+    y = -1;
+    for (let k = 0; k < 16; k++) {
+      const yy = Math.floor(P.y) + irnd(-8, 8);
+      if (World.get(x, yy, z) === AIR && World.get(x, yy + 1, z) === AIR && SOLID[World.get(x, yy - 1, z)]) { y = yy; break; }
+    }
+    if (y < 0) return;
+  }
+  const d = ETYPES[type];
+  if (!freeAt(d, x + 0.5, y, z + 0.5)) return;
+  spawnEnemy(type, x + 0.5, y + 0.02, z + 0.5);
+}
+
+// ---------- Drops ----------
+const spriteMats = {};
+export function spawnDrop(id, n, x, y, z) {
+  let mat = spriteMats[id];
+  if (!mat) mat = spriteMats[id] = new THREE.SpriteMaterial({ map: iconTexture(id), transparent: true, alphaTest: 0.3 });
+  const s = new THREE.Sprite(mat.clone());
+  s.scale.set(0.42, 0.42, 1);
+  G.scene.add(s);
+  const d = { id, n, x, y, z, vx: rnd(-1.5, 1.5), vy: rnd(2, 4), vz: rnd(-1.5, 1.5), hw: 0.12, h: 0.24, age: 0, sprite: s, held: false, magnet: false };
+  G.drops.push(d);
+  return d;
+}
+export function dropsUpdate(dt, P) {
+  for (const d of G.drops) {
+    d.age++;
+    if (!d.held) {
+      const dist = Math.hypot(P.x - d.x, P.y + 0.25 - d.y, P.z - d.z);
+      if (!P.dead && (d.magnet || (dist < 2.2 && d.age > 25)) && canAdd(P.inv, d.id)) {
+        d.magnet = true;
+        const k = 9 / Math.max(0.4, dist);
+        d.vx = (P.x - d.x) * k * 0.5; d.vy = (P.y + 0.3 - d.y) * k * 0.5; d.vz = (P.z - d.z) * k * 0.5;
+        d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+        if (dist < 0.45) {
+          const left = addItem(P.inv, d.id, d.n);
+          if (left < d.n) { Snd.play('pickup'); floatText(P.x, P.y + 0.8, P.z, '+' + (d.n - left) + ' ' + IT[d.id].n, '#f3e3c3'); }
+          d.n = left; if (!left) d.dead = true; else d.magnet = false;
+        }
+      } else {
+        d.vy -= 18 * dt; d.vx *= 0.96; d.vz *= 0.96;
+        moveEntity(d, dt);
+        if (d.onGround) { d.vx *= 0.8; d.vz *= 0.8; }
+      }
+      if (d.age > 60 * 60 * 5) d.dead = true;
+    }
+    const s = d.sprite;
+    s.position.set(d.x, d.y + 0.2 + Math.sin(d.age * 0.06) * 0.05, d.z);
+    const li = World.light(Math.floor(d.x), Math.floor(d.y + 0.2), Math.floor(d.z));
+    const f = Math.max(0.25, Math.max((li >> 4) / 15, (li & 15) / 15));
+    s.material.color.setRGB(f, f, f);
+  }
+  for (const d of G.drops) if (d.dead) { G.scene.remove(d.sprite); d.sprite.material.dispose(); }
+  G.drops = G.drops.filter(d => !d.dead);
+}
+
+export function lootNest(x, y, z) {
+  const deep = y < World.surfaceY(x, z) - 10;
+  const L = [['larve', 1, 3, 0.8], ['harz', 1, 3, 0.6], ['beere', 2, 4, 0.45], ['bernstein', 1, 3, 0.35], ['herzwurzel', 1, 1, 0.08]];
+  if (deep) L.push(['eisen', 2, 5, 0.4], ['fackel', 3, 6, 0.4], ['kristall', 1, 3, 0.18], ['seide', 1, 2, 0.2]);
+  let any = false;
+  for (const [id, a, b, p] of L) if (Math.random() < p) { spawnDrop(id, irnd(a, b), x + 0.5, y + 0.5, z + 0.5); any = true; }
+  if (!any) spawnDrop('larve', 1, x + 0.5, y + 0.5, z + 0.5);
+  if (World.get(x, y, z) !== AIR) World.set(x, y, z, AIR);
+  floatText(x + 0.5, y + 1, z + 0.5, 'Nest geplündert!', '#ffe08a');
+  stat('nests'); Snd.play('pickup');
+}
+
+// ---------- Geschosse (Federn, Windstöße, Stacheln) ----------
+export function spawnProj(kind, x, y, z, vx, vy, vz, dmg, col) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(kind === 'wind' ? 0.5 : 0.12, kind === 'wind' ? 0.5 : 0.12, kind === 'wind' ? 0.5 : 0.45), new THREE.MeshBasicMaterial({ color: col || 0xffffff, transparent: true, opacity: kind === 'wind' ? 0.5 : 1 }));
+  G.scene.add(m);
+  G.projs.push({ kind, x, y, z, vx, vy, vz, dmg, life: 240, m });
+}
+export function projsUpdate(dt, P) {
+  for (const p of G.projs) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.life--;
+    if (p.kind === 'feather') p.vy -= 2 * dt;
+    p.m.position.set(p.x, p.y, p.z);
+    p.m.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz);
+    if (p.kind === 'wind') { p.m.rotation.z += 0.3; p.m.scale.setScalar(1 + Math.sin(p.life * 0.3) * 0.2); }
+    if (World.solidAt(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) && p.kind !== 'wind') { p.life = 0; Parts.burst(p.x, p.y, p.z, '#c9b08a', 4, 1.5); }
+    if (!P.dead && Math.hypot(P.x - p.x, P.y + 0.25 - p.y, P.z - p.z) < 0.5) { hurtPlayer(P, p.dmg, { x: p.x - p.vx, z: p.z - p.vz }); p.life = 0; }
+  }
+  for (const p of G.projs) if (p.life <= 0) { G.scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); }
+  G.projs = G.projs.filter(p => p.life > 0);
+}
+
+// ---------- Schockwelle beim Trommeln ----------
+export function drumShock(P) {
+  const R0 = 5.5;
+  let hits = 0;
+  for (const e of G.enemies.slice()) {
+    const d = Math.hypot(e.x - P.x, e.y - P.y, e.z - P.z);
+    if (d < R0) { hurtEnemy(e, 14 + BEAKS[P.beak].dmg, { x: P.x, z: P.z, drumKill: true }); hits++; }
+  }
+  if (G.boss && G.boss.alive) { const c = G.boss.center(); if (Math.hypot(c[0] - P.x, c[1] - P.y, c[2] - P.z) < R0 + 2) G.boss.hurt(14 + BEAKS[P.beak].dmg, P); }
+  for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2; Parts.add(P.x, P.y + 0.3, P.z, Math.cos(a) * 7, 0.5, Math.sin(a) * 7, '#ffe9b0', 0.08, 26, { grav: 0, drag: 0.92, glow: true }); }
+  Snd.play('boom'); shake(0.4);
+  if (hits) floatText(P.x, P.y + 1.2, P.z, 'Trommelwirbel!', '#ffd76a', true);
+  stat('drums');
+}
+
+// ---------- Kuno, der Kleiber-Händler ----------
+export const TRADES = [
+  { g: { chitin: 5 }, o: 'bernstein', n: 1 },
+  { g: { stachel: 3 }, o: 'bernstein', n: 1 },
+  { g: { harz: 6 }, o: 'bernstein', n: 1 },
+  { g: { eisen: 2 }, o: 'bernstein', n: 1 },
+  { g: { bernstein: 1 }, o: 'fackel', n: 8 },
+  { g: { bernstein: 2 }, o: 'plattform', n: 12 },
+  { g: { bernstein: 3 }, o: 'larvenbrei', n: 2 },
+  { g: { bernstein: 3 }, o: 'nistplatz', n: 1 },
+  { g: { bernstein: 10 }, o: 'herzwurzel', n: 1, daily: true },
+];
+export const KUNO_LINES = [
+  'Bernstein gegen Fackeln - fairer geht es nicht!',
+  'Ich laufe kopfüber den Stamm hinab. Du nicht, was?',
+  'Nachts schlafe ich in meiner Höhle. Solltest du auch.',
+  'Die Käferkönigin mag Borkenköder. Ganz sicher.',
+  'Chitin, Stacheln, Harz - ich nehme alles!',
+  'Tief unten soll ein Wurm so groß wie ein Baum hausen.',
+  'Ein Kleiber verklebt sein Nest mit Lehm. Klug, oder?',
+  'Herzwurzeln sind selten. Eine pro Tag, mehr gibt es nicht.',
+  'Hast du die alten Spechthöhlen unter der Erde gesehen?',
+  'Wenn du am Stamm trommelst, zittern alle Käfer!',
+];
+export const NPC = {
+  k: null,
+  init() {
+    if (this.k && this.k.model) { G.scene.remove(this.k.model.root); }
+    const sx = World.spawn[0] + 5, sz = World.spawn[2] - 3;
+    const y = World.topSolid(sx, sz) + 1;
+    this.k = { home: [sx, sz], x: sx + 0.5, y, z: sz + 0.5, vx: 0, vy: 0, vz: 0, hw: 0.18, h: 0.4, stepUp: true, yaw: 0, t: 0, walk: 0, say: '', sayT: 0, model: buildKuno() };
+    G.scene.add(this.k.model.root);
+  },
+  near(P) { const k = this.k; return k && Math.hypot(P.x - k.x, P.y - k.y, P.z - k.z) < 2.6; },
+  update(P, dt, shopOpen) {
+    const k = this.k; if (!k) return;
+    k.t++;
+    if (shopOpen) { k.walk = 0; k.yaw = Math.atan2(P.x - k.x, P.z - k.z); }
+    else if (k.walk) {
+      k.vx = Math.sin(k.dir) * 1.0; k.vz = Math.cos(k.dir) * 1.0; k.yaw = k.dir;
+      if (Math.hypot(k.x - k.home[0], k.z - k.home[1]) > 6) k.dir = Math.atan2(k.home[0] - k.x, k.home[1] - k.z);
+      if (Math.random() < 0.01) k.walk = 0;
+    } else { k.vx = k.vz = 0; if (Math.random() < 0.008) { k.walk = 1; k.dir = Math.random() * 6.28; } if (this.near(P)) k.yaw = Math.atan2(P.x - k.x, P.z - k.z); }
+    k.vy -= 21 * dt;
+    moveEntity(k, dt);
+    if (k.onGround && (k.hitX || k.hitZ)) k.vy = 6;
+    if (k.sayT > 0) k.sayT--;
+    if (this.near(P) && !k.sayT && Math.random() < 0.004) { k.say = pick(KUNO_LINES); k.sayT = 300; }
+    const M = k.model, r = M.root;
+    r.position.set(k.x, k.y, k.z);
+    let d = k.yaw - r.rotation.y; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    r.rotation.y += d * 0.2;
+    const hop = k.walk ? Math.abs(Math.sin(k.t * 0.35)) * 0.06 : 0;
+    M.p.body.position.y = 0.16 + hop;
+    M.p.head.rotation.x = Math.sin(k.t * 0.04) * 0.1;
+    M.shade(k.x, k.y + 0.3, k.z);
+  },
+};
+void T; void clamp; void shake;

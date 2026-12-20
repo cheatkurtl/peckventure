@@ -4,22 +4,19 @@
 // ============================================================
 
 const Launcher = {
-  cfg: { fullscreen: true, width: 1280, height: 720 },
+  cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 1.4', '#ffd76a'],
-    ['Viel flüssiger: 4x schnelleres Zeichnen', '#f3e3c3'],
-    ['Neu: Kuno der Kleiber-Händler, Schlafen', '#f3e3c3'],
-    ['· Riesige zufällige Welt mit 6 Biomen', '#a8937a'],
-    ['· Klettern, Flattern, Picken, Trommeln', '#a8937a'],
-    ['· Zunge für Larven, Harz und Beute', '#a8937a'],
-    ['· 4 Bosse: Königin, Uhu, Wurm, Habicht', '#a8937a'],
-    ['· Werkbank mit Schnabel-Upgrades', '#a8937a'],
-    ['· Tag und Nacht, Licht und Höhlen', '#a8937a'],
-    ['· 14 Aufgaben als roter Faden', '#a8937a'],
-    ['· Versteckte alte Spechthöhlen', '#a8937a'],
-    ['· Gamepad-Steuerung', '#a8937a'],
-    ['· Wetter, Erfolge und Goldkäfer', '#a8937a'],
+    ['Version 2.0 - jetzt in 3D!', '#ffd76a'],
+    ['Peckventure komplett neu in drei Dimensionen', '#f3e3c3'],
+    ['Echtes Licht, Schatten in Höhlen, Wind im Laub', '#f3e3c3'],
+    ['· Bäume an der Wurzel fällen', '#a8937a'],
+    ['· Klettern rund um den Stamm, Gleiten, Tauchen', '#a8937a'],
+    ['· 4 Bosse mit zweiter Phase', '#a8937a'],
+    ['· Regen, Gewitter und Schnee', '#a8937a'],
+    ['· Kuno der Kleiber handelt in 3D', '#a8937a'],
+    ['· 18 Erfolge, 14 Aufgaben', '#a8937a'],
+    ['· Die 2D-Version bleibt spielbar', '#a8937a'],
   ],
   starting: 0,
 
@@ -69,6 +66,12 @@ const Launcher = {
     // Rechte Spalte
     const rw = 170, rx = VW - rw - 14, ry = 30;
     UI.panel(rx, ry, rw, 128, 'Einstellungen');
+    // Spielversion wählen
+    const my = VH - 34 - 26 - 24;
+    text('Version', rx + 10, my + 3, '#a8937a');
+    if (UI.btn(rx + 60, my, 50, 14, '3D', { disabled: false }) ) this.cfg.mode = '3d';
+    if (UI.btn(rx + 114, my, 50, 14, '2D')) this.cfg.mode = '2d';
+    ctx.fillStyle = '#ffd76a'; ctx.fillRect(this.cfg.mode === '2d' ? rx + 114 : rx + 60, my + 15, 50, 2);
     text('Anzeige', rx + 10, ry + 12, '#a8937a');
     if (UI.btn(rx + 70, ry + 9, 90, 13, this.cfg.fullscreen ? 'Vollbild' : 'Fenster')) this.cfg.fullscreen = !this.cfg.fullscreen;
     text('Fenster', rx + 10, ry + 30, this.cfg.fullscreen ? '#5a4a3a' : '#a8937a');
@@ -91,12 +94,12 @@ const Launcher = {
     ctx.fillStyle = hov ? '#f2b040' : mixHex('#c8761e', '#e8902c', glow); ctx.fillRect(bx, by, bw, bh);
     ctx.fillStyle = '#ffe9a0'; ctx.fillRect(bx, by, bw, 2);
     ctx.fillStyle = '#8a3e10'; ctx.fillRect(bx, by + bh - 3, bw, 3);
-    text(this.starting ? 'Startet...' : 'Spielen', bx + bw / 2, by + 10, hov ? '#2a0e04' : '#3a1606', 2, 1, 'rgba(255,240,200,0.5)');
+    text(this.starting ? 'Startet...' : 'Spielen ' + (this.cfg.mode === '2d' ? '2D' : '3D'), bx + bw / 2, by + 10, hov ? '#2a0e04' : '#3a1606', 2, 1, 'rgba(255,240,200,0.5)');
     if (hov && mouse.lp) {
       Snd.play('craft'); this.starting = 1; saveOpts();
-      setTimeout(() => { if (window.peckDesktop) window.peckDesktop.play(this.cfg); else location.href = 'index.html'; }, 250);
+      setTimeout(() => { if (window.peckDesktop) window.peckDesktop.play(this.cfg); else location.href = this.cfg.mode === '2d' ? 'index.html' : 'peck3d.html'; }, 250);
     }
-    text('v1.4 · Windows & Linux', VW - 8, VH - 10, 'rgba(255,233,192,0.6)', 1, 2, false);
+    text('v2.0 · Windows & Linux', VW - 8, VH - 10, 'rgba(255,233,192,0.6)', 1, 2, false);
     if (mouse.x >= 0) ctx.drawImage(Main.cursor, Math.round(mouse.x), Math.round(mouse.y));
   },
   winBtn(x, label) {

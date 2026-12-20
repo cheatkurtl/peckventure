@@ -1,0 +1,509 @@
+// ============================================================
+//  PECKVENTURE 3D – Der Specht: Steuerung, Kamera, Fähigkeiten
+// ============================================================
+/* global mixHex, keys, kp, mouse, Snd, T, IT, BEAKS, ARMORS, WINGS, opts, clamp, lerp,
+   TRUNK, ROTWOOD, BIRCH, AIR, LEAVES, TALLGRASS, LOOTNEST, SLEEPNEST, PLATFORM, TORCH, HEARTROOT */
+import * as THREE from 'three';
+import { World, WY } from './world.js';
+import { SOLID, CLIMB, RT, WATER, PINE, OPAQ } from './blocks.js';
+import { moveEntity, freeAt, boxHits, inWater, headInWater } from './physics.js';
+import { G, addItem, removeItem, countItem, toast, floatText, shake, stat, Parts, titleCard } from './state.js';
+import { buildWoodpecker } from './models.js';
+import { R } from './render.js';
+
+export const REACH = 3.4;
+export const look = { dx: 0, dy: 0 };
+export const cam = { yaw: 0, pitch: -0.25, dist: 3.4, fp: false, cx: 0, cy: 0, cz: 0, bob: 0 };
+
+export function newPlayer() {
+  const s = World.spawn;
+  const P = {
+    x: s[0] + 0.5, y: s[1] + 0.05, z: s[2] + 0.5, vx: 0, vy: 0, vz: 0, hw: 0.2, h: 0.5, stepUp: true, onGround: false,
+    yaw: 0, hp: 100, maxhp: 100, sta: 100, inv: new Array(40).fill(null), sel: 0,
+    beak: 0, armor: 0, wings: 0, cling: null, peckT: 0, peckCd: 0, tongue: null, tongueCd: 0, drumT: 0, drumCd: 0,
+    iframes: 0, dead: false, deadT: 0, spawn: s.slice(), gliding: false, flapT: 0, hopT: 0, target: null, swim: false,
+  };
+  addItem(P.inv, 'larve', 4); addItem(P.inv, 'fackel', 12);
+  return P;
+}
+
+export function attachModel(P) {
+  if (P.model) { G.scene.remove(P.model.root); P.model.dispose(); }
+  P.model = buildWoodpecker(P.armor ? mixHex('#1c1a22', ARMORS[P.armor].col, 0.5) : null, BEAKS[P.beak].col);
+  if (P.armor) P.model.armorGlow = ARMORS[P.armor].col;
+  G.scene.add(P.model.root);
+}
+
+const _dir = new THREE.Vector3();
+export function camDir() { return _dir.set(-Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), -Math.cos(cam.yaw) * Math.cos(cam.pitch)); }
+
+// Strahl von der Kamera durch das Fadenkreuz → Block / Gegner
+export function aim(P) {
+  const c = R.camera.position, d = camDir();
+  const head = [P.x, P.y + 0.42, P.z];
+  const maxD = (cam.fp ? 0 : cam.curDist || cam.dist) + REACH + 0.5;
+  const hit = World.raycast(c.x, c.y, c.z, d.x, d.y, d.z, maxD, id => id !== AIR && id !== WATER);
+  let best = null;
+  if (hit) {
+    const bx = hit.x + 0.5, by = hit.y + 0.5, bz = hit.z + 0.5;
+    if (Math.hypot(bx - head[0], by - head[1], bz - head[2]) <= REACH + 0.75) best = { kind: 'block', ...hit };
+  }
+  // Gegner/Boss
+  let bestT = best ? best.t : maxD;
+  const tryEnt = (e, cx, cy, cz, rad) => {
+    const ox = cx - c.x, oy = cy - c.y, oz = cz - c.z;
+    const t = ox * d.x + oy * d.y + oz * d.z;
+    if (t < 0 || t > bestT) return;
+    const px = c.x + d.x * t - cx, py = c.y + d.y * t - cy, pz = c.z + d.z * t - cz;
+    if (px * px + py * py + pz * pz > rad * rad) return;
+    if (Math.hypot(cx - head[0], cy - head[1], cz - head[2]) > REACH + rad + 0.3) return;
+    bestT = t; best = { kind: 'ent', e, t, x: cx, y: cy, z: cz };
+  };
+  for (const e of G.enemies) tryEnt(e, e.x, e.y + e.h / 2, e.z, Math.max(e.hw, e.h / 2) + 0.15);
+  if (G.boss && G.boss.alive) for (const hb of G.boss.hitboxes()) tryEnt(G.boss, hb[0], hb[1], hb[2], hb[3]);
+  return best;
+}
+
+// ---------------------------------------------------------
+export function playerUpdate(P, dt, uiBlock, hooks) {
+  const m = P.model;
+  if (P.dead) {
+    P.deadT++;
+    if (m) m.root.visible = false;
+    return;
+  }
+  const W = WINGS[P.wings], BK = BEAKS[P.beak];
+  const k = keys;
+  // Blick
+  if (!uiBlock) {
+    const sens = (opts.sens3 || 1) * 0.0024;
+    cam.yaw -= look.dx * sens; cam.pitch = clamp(cam.pitch - look.dy * sens * (opts.invY3 ? -1 : 1), -1.45, 1.35);
+  }
+  look.dx = look.dy = 0;
+  if (kp.KeyV) cam.fp = !cam.fp;
+  if (mouse.wheel && keys.ShiftLeft) { cam.dist = clamp(cam.dist + mouse.wheel * 0.4, 1.6, 7); mouse.wheel = 0; }
+  // Eingabe relativ zur Kamera
+  let ix = 0, iz = 0;
+  if (!uiBlock) { if (k.KeyW) iz -= 1; if (k.KeyS) iz += 1; if (k.KeyA) ix -= 1; if (k.KeyD) ix += 1; }
+  const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+  let mx = fx * -iz + rx * ix, mz = fz * -iz + rz * ix;
+  const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
+  P.swim = inWater(P);
+  const jumpP = !uiBlock && kp.Space, jumpH = !uiBlock && k.Space;
+
+  // ---------- Festkrallen am Stamm ----------
+  if (!P.cling && !P.onGround && P.drumT <= 0) tryCling(P, mx, mz, k.KeyW && !uiBlock);
+  else if (!P.cling && P.onGround && ml > 0 && !uiBlock && k.KeyW) tryCling(P, mx, mz, true, true);
+  if (P.cling) {
+    const C = P.cling;
+    const tx = -C.nz, tz = C.nx; // Tangente
+    let up = 0, side = 0;
+    if (!uiBlock) { if (k.KeyW) up += 1; if (k.KeyS) up -= 1; if (k.KeyD) side += 1; if (k.KeyA) side -= 1; }
+    // Rechts/links relativ zur Blickrichtung auf den Stamm
+    P.vx = 0; P.vz = 0;
+    P.vy = up > 0 ? 2.4 : up < 0 ? -1.8 : 0;
+    if (P.drumT > 0) P.vy = 0;
+    const sideSpd = 1.6 * side;
+    P.vx = tx * sideSpd; P.vz = tz * sideSpd;
+    moveEntity(P, dt);
+    P.sta = Math.min(W.sta, P.sta + 0.5);
+    // noch am Stamm? Prüfen auf Brusthöhe
+    const bx = Math.floor(P.x - C.nx * 0.5), bz = Math.floor(P.z - C.nz * 0.5);
+    const yy = Math.floor(P.y + 0.25);
+    const still = CLIMB[World.get(bx, yy, bz)] || CLIMB[World.get(bx, yy - 1, bz)] || CLIMB[World.get(bx, Math.floor(P.y + 0.45), bz)];
+    // um die Ecke klettern
+    if (!still && side !== 0) {
+      const nbx = Math.floor(P.x - C.nx * 0.5 - tx * side * 0.6), nbz = Math.floor(P.z - C.nz * 0.5 - tz * side * 0.6);
+      if (CLIMB[World.get(nbx, yy, nbz)]) { /* weiter entlang */ }
+    }
+    if (!still) {
+      if (up > 0) { // oben drüber
+        P.vy = 5.5; P.vx = -C.nx * 1.5; P.vz = -C.nz * 1.5; P.cling = null; Snd.play('jump');
+      } else if (side !== 0) {
+        // um den Stamm herum: neue Fläche ist die Seite in Laufrichtung
+        const nnx = tx * side, nnz = tz * side;
+        const cx0 = Math.floor(P.x - C.nx * 0.5 - nnx * 0.0), cz0 = Math.floor(P.z - C.nz * 0.5 - nnz * 0.0);
+        void cx0; void cz0;
+        const obx = C.bx, obz = C.bz;
+        if (CLIMB[World.get(obx, yy, obz)]) {
+          C.nx = nnx; C.nz = nnz;
+          P.x = obx + 0.5 + C.nx * (0.5 + P.hw + 0.02); P.z = obz + 0.5 + C.nz * (0.5 + P.hw + 0.02);
+        } else P.cling = null;
+      } else P.cling = null;
+    } else { C.bx = bx; C.bz = bz; }
+    if (P.cling) {
+      if (P.onGround && up < 0) P.cling = null;
+      P.yaw = Math.atan2(-C.nx, -C.nz);
+      if (jumpP) { // abspringen
+        P.cling = null; P.vy = 5.2; P.vx = C.nx * 3.5; P.vz = C.nz * 3.5; P.yaw = Math.atan2(C.nx, C.nz); Snd.play('flap');
+      }
+    }
+    if (P.cling && P.drumCd <= 0 && kp.KeyF && !uiBlock) startDrum(P, hooks);
+  } else {
+    // ---------- Laufen, Springen, Flattern, Gleiten ----------
+    const spd = P.onGround ? 3.4 : (P.gliding ? 4.6 : 3.0);
+    const acc = P.onGround ? 0.25 : 0.08;
+    P.vx = lerp(P.vx, mx * spd, acc); P.vz = lerp(P.vz, mz * spd, acc);
+    if (P.swim) {
+      P.vy = Math.max(P.vy - 9 * dt, -2.2);
+      if (jumpH) P.vy = Math.min(P.vy + 18 * dt, 2.6);
+      P.vx *= 0.92; P.vz *= 0.92;
+    } else {
+      P.vy -= 21 * dt;
+    }
+    if (jumpP && !P.swim) {
+      if (P.onGround) { P.vy = 6.6; Snd.play('jump'); P.hopT = 0; }
+      else if (P.sta >= W.flap) { P.vy = Math.max(P.vy, 5.8); P.sta -= W.flap; P.flapT = 14; Snd.play('flap'); stat('flaps'); Parts.burst(P.x, P.y + 0.3, P.z, '#ffffff', 3, 1.2, { grav: 2, size: 0.04 }); }
+      else { if (!P.failT) { toast('Zu erschöpft zum Flattern.', '#ffb070'); P.failT = 60; } }
+    }
+    P.gliding = !P.onGround && !P.swim && jumpH && P.vy < 0 && P.flapT <= 0;
+    if (P.gliding) { P.vy = Math.max(P.vy, -1.5 * W.glide); P.sta = Math.max(0, P.sta - 0.03); }
+    P.vy = Math.max(P.vy, -24);
+    const vyBefore = P.vy;
+    moveEntity(P, dt);
+    if (P.onGround && vyBefore < -15) { hurtPlayer(P, Math.round((-vyBefore - 15) * 4), null); }
+    if (P.onGround || P.swim) P.sta = Math.min(W.sta, P.sta + 0.6);
+    if (ml > 0.1) P.yaw = Math.atan2(mx, mz);
+    if (ml > 0.1 && P.onGround) P.hopT++;
+  }
+  if (P.flapT > 0) P.flapT--;
+  if (P.failT > 0) P.failT--;
+  if (P.iframes > 0) P.iframes--;
+  if (P.peckCd > 0) P.peckCd--;
+  if (P.peckT > 0) P.peckT--;
+  if (P.tongueCd > 0) P.tongueCd--;
+  if (P.drumCd > 0) P.drumCd--;
+  if (P.drumT > 0) { P.drumT--; if (P.drumT % 4 === 0) { Snd.play('peckWood'); P.peckT = 3; } }
+
+  // Hotbar
+  if (!uiBlock || hooks.invOpen) {
+    for (let i = 0; i < 10; i++) if (kp['Digit' + ((i + 1) % 10)]) P.sel = i;
+    if (mouse.wheel && !keys.ShiftLeft && !hooks.invOpen) { P.sel = (P.sel + (mouse.wheel > 0 ? 1 : 9)) % 10; }
+  }
+
+  // ---------- Zielen, Picken, Setzen ----------
+  P.target = uiBlock ? null : aim(P);
+  const tg = P.target;
+  if (!uiBlock && mouse.l && P.peckCd <= 0 && P.drumT <= 0) {
+    P.peckCd = BK.rate; P.peckT = 6;
+    if (tg && tg.kind === 'ent') {
+      hooks.hitEnemy(tg.e, BK.dmg, P);
+      Snd.play('peck');
+    } else if (tg && tg.kind === 'block') {
+      peckBlock(P, tg, hooks);
+    } else Snd.play('peck');
+  }
+  const slot = P.inv[P.sel], it = slot && IT[slot.id];
+  if (!uiBlock && mouse.rp) {
+    if (tg && tg.kind === 'block' && tg.id === SLEEPNEST) hooks.sleep(tg);
+    else if (tg && tg.kind === 'block' && tg.id === LOOTNEST) { breakBlock(P, tg.x, tg.y, tg.z, hooks); }
+    else if (it && it.tile != null && tg && tg.kind === 'block') {
+      const px = tg.x + tg.face[0], py = tg.y + tg.face[1], pz = tg.z + tg.face[2];
+      if (tryPlace(P, px, py, pz, it.tile)) { slot.n--; if (!slot.n) P.inv[P.sel] = null; }
+    } else if (it && it.tile == null) hooks.useItem(P, slot, it);
+  }
+  // ---------- Zunge ----------
+  if (!uiBlock && (kp.KeyQ || mouse.mp) && !P.tongue && P.tongueCd <= 0) {
+    const d = camDir();
+    P.tongue = { dx: d.x, dy: d.y, dz: d.z, len: 0, out: true, grab: null, done: false };
+    P.tongueCd = 30; Snd.play('tongue');
+  }
+  if (P.tongue) tongueUpdate(P, hooks);
+
+  // Licht unter Wasser
+  R.uniforms.uUnder.value = headInWater(cam.cx, cam.cy, cam.cz) ? 1 : 0;
+}
+
+function tryCling(P, mx, mz, wantW, fromGround) {
+  // nächste kletterbare Fläche in Bewegungs-/Blickrichtung
+  const yy = Math.floor(P.y + 0.25);
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let best = null, bd = 1e9;
+  for (const [dx, dz] of dirs) {
+    const bx = Math.floor(P.x) + dx, bz = Math.floor(P.z) + dz;
+    if (!CLIMB[World.get(bx, yy, bz)] && !CLIMB[World.get(bx, yy + 1, bz)]) continue;
+    // Abstand von Spieler zur Fläche
+    const face = dx ? (dx > 0 ? bx - P.x : P.x - (bx + 1)) : (dz > 0 ? bz - P.z : P.z - (bz + 1));
+    if (face > P.hw + 0.12) continue;
+    const toward = (mx * dx + mz * dz);
+    const f = Math.sin(P.yaw) * dx + Math.cos(P.yaw) * dz;
+    if (!(toward > 0.3 || (wantW && f > 0.4) || (!fromGround && toward > 0.1))) continue;
+    if (face < bd) { bd = face; best = [dx, dz, bx, bz]; }
+  }
+  if (!best) return;
+  const [dx, dz, bx, bz] = best;
+  P.cling = { nx: -dx, nz: -dz, bx, bz };
+  if (dx) P.x = dx > 0 ? bx - P.hw - 0.02 : bx + 1 + P.hw + 0.02;
+  if (dz) P.z = dz > 0 ? bz - P.hw - 0.02 : bz + 1 + P.hw + 0.02;
+  // mittig auf die Fläche rutschen
+  if (dx) P.z = lerp(P.z, bz + 0.5, 0.5); else P.x = lerp(P.x, bx + 0.5, 0.5);
+  P.vx = P.vz = 0; P.vy = 0; P.gliding = false;
+  stat('climbed'); G.stats.climbedOnce = 1;
+}
+
+function startDrum(P, hooks) {
+  P.drumT = 44; P.drumCd = 300; shake(0.25);
+  hooks.drumShock(P);
+}
+
+// ---------- Blöcke ----------
+export function peckBlock(P, tg, hooks) {
+  const BK = BEAKS[P.beak];
+  const t = T[tg.id];
+  if (tg.id === WATER) return;
+  if (t.tier > BK.tier) { Snd.play('clank'); if (!P.failT) { toast('Zu hart! Du brauchst einen besseren Schnabel.', '#ff9c7a'); P.failT = 90; } Parts.burst(tg.x + 0.5 + tg.face[0] * 0.5, tg.y + 0.5 + tg.face[1] * 0.5, tg.z + 0.5 + tg.face[2] * 0.5, '#ffe9a0', 4, 2, { glow: true, size: 0.03 }); return; }
+  const i = World.idx(tg.x, tg.y, tg.z);
+  const d = (World.dmg.get(i) || 0) + BK.pow;
+  const wood = t.wood || CLIMB[tg.id];
+  Snd.play(wood ? 'peckWood' : (t.hard >= 5 ? 'clank' : 'dig'));
+  const col = t.map || '#8a7a6a';
+  Parts.burst(tg.x + 0.5 + tg.face[0] * 0.52, tg.y + 0.5 + tg.face[1] * 0.52, tg.z + 0.5 + tg.face[2] * 0.52, col, 4, 2.2);
+  if (d >= t.hard) { World.dmg.delete(i); breakBlock(P, tg.x, tg.y, tg.z, hooks); }
+  else World.dmg.set(i, d);
+  G.dmgDirty = true;
+}
+
+export function breakBlock(P, x, y, z, hooks, silent) {
+  const id = World.get(x, y, z);
+  if (!id || id === WATER) return;
+  const t = T[id];
+  World.set(x, y, z, AIR);
+  stat('broke');
+  if (t.wood || CLIMB[id]) stat('wood');
+  if (!silent) {
+    Snd.play(RT[id] === 2 ? 'leaves' : 'break');
+    Parts.burst(x + 0.5, y + 0.5, z + 0.5, t.map || '#8a7a6a', 14, 3.5);
+  }
+  if (t.drop === 'LOOT') hooks.lootNest(x, y, z);
+  else if (t.drop) hooks.spawnDrop(t.drop, 1, x + 0.5, y + 0.5, z + 0.5);
+  else if (RT[id] === 3 && id === TALLGRASS && Math.random() < 0.08) hooks.spawnDrop('beere', 1, x + 0.5, y + 0.5, z + 0.5);
+  // Pflanzen über dem Block fallen mit
+  const above = World.get(x, y + 1, z);
+  if (RT[above] === 3 || above === TORCH) breakBlock(P, x, y + 1, z, hooks, true);
+  // Baum fällen: Stamm an der Wurzel gepickt
+  if (CLIMB[id] && SOLID[World.get(x, y - 1, z)] && !CLIMB[World.get(x, y - 1, z)]) fellTree(x, y + 1, z, hooks);
+}
+
+function fellTree(x, y, z, hooks) {
+  const seen = new Set();
+  let wood = 0, leaves = 0, n = 0;
+  const key = (a, b, c) => (a * 1024 + c) * 128 + b;
+  const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  // 1) Stamm und Äste (nur Holz), Breitensuche
+  const woodCells = [], seenW = new Set();
+  let q = [[x, y, z]];
+  for (let qi = 0; qi < q.length && woodCells.length < 400; qi++) {
+    const [cx, cy, cz] = q[qi];
+    const k = key(cx, cy, cz);
+    if (seenW.has(k)) continue; seenW.add(k);
+    if (Math.abs(cx - x) > 7 || Math.abs(cz - z) > 7 || cy < y - 1) continue;
+    const id = World.get(cx, cy, cz);
+    if (id === LOOTNEST) { hooks.lootNest(cx, cy, cz); continue; }
+    if (!CLIMB[id]) continue;
+    woodCells.push([cx, cy, cz]);
+    for (const [dx, dy, dz] of N6) q.push([cx + dx, cy + dy, cz + dz]);
+    // diagonale Äste mitnehmen
+    for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (dx || dz) q.push([cx + dx, cy + 1, cz + dz]);
+  }
+  for (const [cx, cy, cz] of woodCells) { World.b[World.idx(cx, cy, cz)] = AIR; wood++; n++; seen.add(key(cx, cy, cz)); }
+  // 2) Laub in der Nähe des Holzes (bis 4 Schritte)
+  q = woodCells.map(c => [c[0], c[1], c[2], 0]);
+  for (let qi = 0; qi < q.length && leaves < 700; qi++) {
+    const [cx, cy, cz, d] = q[qi];
+    for (const [dx, dy, dz] of N6) {
+      const nx = cx + dx, ny = cy + dy, nz = cz + dz, k = key(nx, ny, nz);
+      if (seen.has(k)) continue; seen.add(k);
+      const id = World.get(nx, ny, nz);
+      if (id === LOOTNEST) { hooks.lootNest(nx, ny, nz); continue; }
+      if (RT[id] !== 2 || d >= 4) continue;
+      World.b[World.idx(nx, ny, nz)] = AIR; leaves++; n++;
+      if (Math.random() < 0.06) Parts.burst(nx + 0.5, ny + 0.5, nz + 0.5, T[id].map, 2, 1.5, { grav: 1.2, drag: 0.95, life: 80 });
+      q.push([nx, ny, nz, d + 1]);
+    }
+  }
+  if (!n) return;
+  // Licht und Meshes in der Umgebung erneuern
+  World.relight(x, y + 6, z);
+  for (let dy = -1; dy < 26; dy += 8) for (let dz = -8; dz <= 8; dz += 8) for (let dx = -8; dx <= 8; dx += 8) World.markDirty(x + dx, y + dy, z + dz);
+  if (wood) hooks.spawnDrop('holz', wood, x + 0.5, y + 0.5, z + 0.5);
+  if (leaves > 4) hooks.spawnDrop('laub', Math.min(24, Math.ceil(leaves / 12)), x + 0.5, y + 1.5, z + 0.5);
+  if (Math.random() < 0.3) hooks.spawnDrop('harz', 1 + (Math.random() * 2 | 0), x + 0.5, y + 0.5, z + 0.5);
+  Snd.play('break'); shake(0.3);
+  floatText(x + 0.5, y + 1.5, z + 0.5, 'Baum gefällt! +' + wood + ' Holz', '#ffe08a');
+  stat('felled');
+}
+
+export function tryPlace(P, x, y, z, tile) {
+  if (!World.inside(x, y, z)) return false;
+  const cur = World.get(x, y, z);
+  if (cur !== AIR && cur !== WATER && cur !== TALLGRASS) return false;
+  if (SOLID[tile] && boxHits(x, y, z, x + 1, y + 1, z + 1) === false) {
+    // Spieler darf nicht im Block stehen
+    if (P.x + P.hw > x && P.x - P.hw < x + 1 && P.y + P.h > y && P.y < y + 1 && P.z + P.hw > z && P.z - P.hw < z + 1) return false;
+  }
+  if (RT[tile] === 3 || tile === TORCH) { if (!SOLID[World.get(x, y - 1, z)]) return false; }
+  if (Math.hypot(x + 0.5 - P.x, y + 0.5 - P.y, z + 0.5 - P.z) > REACH + 1.2) return false;
+  World.set(x, y, z, tile);
+  Snd.play('place'); stat('placed');
+  if (tile === SLEEPNEST) { P.spawn = [x, y + 1, z]; G.stats.nest = 1; toast('Schlafhöhle gebaut: Hier wachst du künftig auf.', '#ffe08a'); }
+  return true;
+}
+
+// ---------- Zunge ----------
+function tongueUpdate(P, hooks) {
+  const tg = P.tongue, max = 6;
+  const hx = P.x + Math.sin(P.yaw) * 0.3, hy = P.y + 0.45, hz = P.z + Math.cos(P.yaw) * 0.3;
+  if (tg.out) {
+    tg.len += 0.75;
+    const ex = hx + tg.dx * tg.len, ey = hy + tg.dy * tg.len, ez = hz + tg.dz * tg.len;
+    // Gegenstände greifen
+    for (const d of G.drops) if (!d.held && Math.hypot(d.x - ex, d.y - ey, d.z - ez) < 0.7) { d.held = true; tg.grab = d; tg.out = false; break; }
+    // Gegner treffen
+    if (!tg.grab) for (const e of G.enemies) if (Math.hypot(e.x - ex, e.y + e.h / 2 - ey, e.z - ez) < Math.max(0.5, e.hw + 0.2)) { hooks.hitEnemy(e, 6 + P.beak * 3, P, true); stat('tongue'); tg.out = false; break; }
+    // Blöcke lecken
+    const id = World.get(Math.floor(ex), Math.floor(ey), Math.floor(ez));
+    if (tg.out && (SOLID[id] || CLIMB[id])) {
+      tg.out = false;
+      let got = null;
+      if (id === ROTWOOD && Math.random() < 0.45) got = 'larve';
+      else if ((id === TRUNK || id === BIRCH || id === PINE) && Math.random() < 0.22) got = 'harz';
+      if (got) {
+        stat('tongue'); if (got === 'larve') G.stats.licked = 1;
+        const d = hooks.spawnDrop(got, 1, ex - tg.dx * 0.3, ey - tg.dy * 0.3, ez - tg.dz * 0.3);
+        d.held = true; tg.grab = d;
+        floatText(ex, ey + 0.3, ez, got === 'larve' ? 'Larve!' : 'Harz!', '#ffe08a');
+      }
+    }
+    if (tg.len >= max) tg.out = false;
+  } else {
+    tg.len -= 0.9;
+    if (tg.grab) { const ex = hx + tg.dx * tg.len, ey = hy + tg.dy * tg.len, ez = hz + tg.dz * tg.len; tg.grab.x = ex; tg.grab.y = ey; tg.grab.z = ez; }
+    if (tg.len <= 0) { if (tg.grab) { tg.grab.held = false; tg.grab.x = P.x; tg.grab.y = P.y + 0.3; tg.grab.z = P.z; tg.grab.magnet = true; } P.tongue = null; }
+  }
+  tg.hx = hx; tg.hy = hy; tg.hz = hz;
+}
+
+// ---------- Schaden ----------
+export function hurtPlayer(P, dmg, src) {
+  if (P.dead || P.iframes > 0 || G.sleepT > 0) return;
+  const def = ARMORS[P.armor].def;
+  dmg = Math.max(1, Math.round(dmg * (1 - def / (def + 25))));
+  P.hp -= dmg; P.iframes = 45;
+  floatText(P.x, P.y + 0.9, P.z, '-' + dmg, '#ff6a5a');
+  Snd.play('hurt'); shake(0.35); G.flash = 0.35;
+  if (src) { const dx = P.x - src.x, dz = P.z - src.z, l = Math.hypot(dx, dz) || 1; P.vx = dx / l * 5; P.vz = dz / l * 5; P.vy = 3.5; P.cling = null; }
+  Parts.burst(P.x, P.y + 0.3, P.z, '#d33a2c', 8, 2.5);
+  if (P.hp <= 0) killPlayer(P);
+}
+export function killPlayer(P) {
+  P.hp = 0; P.dead = true; P.deadT = 0; P.cling = null; P.tongue = null;
+  Snd.play('fail'); stat('deaths');
+  Parts.burst(P.x, P.y + 0.3, P.z, '#1c1a22', 20, 3); Parts.burst(P.x, P.y + 0.3, P.z, '#f4f1e8', 10, 3);
+}
+export function respawn(P) {
+  let s = P.spawn;
+  if (World.get(s[0], s[1] - 1, s[2]) !== SLEEPNEST || !freeAt(P, s[0] + 0.5, s[1], s[2] + 0.5)) {
+    if (World.get(s[0], s[1] - 1, s[2]) !== SLEEPNEST && (s[0] !== World.spawn[0] || s[2] !== World.spawn[2])) toast('Deine Schlafhöhle ist verschwunden.', '#ffb070');
+    s = World.spawn;
+    s = [s[0], World.topSolid(s[0], s[2]) + 1, s[2]];
+  }
+  P.x = s[0] + 0.5; P.y = s[1] + 0.05; P.z = s[2] + 0.5; P.vx = P.vy = P.vz = 0;
+  P.hp = P.maxhp; P.sta = WINGS[P.wings].sta; P.dead = false; P.iframes = 120;
+  if (P.model) P.model.root.visible = true;
+  titleCard('Neuer Versuch', 'Du wachst auf, etwas zerzaust.', '#f3e3c3');
+}
+
+// ---------------------------------------------------------
+//  Modell animieren & Kamera
+// ---------------------------------------------------------
+export function playerVisual(P, dt) {
+  const M = P.model; if (!M) return;
+  const r = M.root, p = M.p;
+  r.visible = !P.dead && !(cam.fp && !P.cling) && !(P.iframes > 0 && P.iframes < 44 && (P.iframes >> 2) % 2 === 0);
+  r.position.set(P.x, P.y, P.z);
+  // Kamera sehr nah (Wand dahinter): Specht durchsichtig machen
+  const fade = cam.fp ? 1 : clamp((cam.curDist - 0.55) / 0.9, 0.12, 1);
+  if (fade !== M.fade) {
+    M.fade = fade;
+    for (const m of M.mats) { m.transparent = fade < 1; m.opacity = fade; m.depthWrite = fade >= 1; m.needsUpdate = true; }
+  }
+  // weiche Drehung
+  let dy = P.yaw - r.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+  r.rotation.y += dy * (P.cling ? 0.5 : 0.22);
+  const t = G.frame;
+  // Grundpose
+  p.body.rotation.set(0, 0, 0); p.body.position.set(0, 0.18, 0);
+  p.head.rotation.set(0, 0, 0); p.head.position.set(0, 0.26, 0.2);
+  p.tail.rotation.set(0.25, 0, 0);
+  p.wingL.rotation.set(0, 0, 0); p.wingR.rotation.set(0, 0, 0);
+  p.legL.visible = p.legR.visible = true; p.legL.rotation.set(0, 0, 0); p.legR.rotation.set(0, 0, 0);
+  const peck = P.peckT > 0 ? Math.sin((P.peckT / 6) * Math.PI) : 0;
+  if (P.cling) {
+    // aufrecht am Stamm, Schwanz stützt
+    p.body.rotation.x = -1.25; p.body.position.set(0, 0.24, -0.02);
+    p.head.rotation.x = 1.15 - peck * 0.5; p.head.position.z = 0.2 + peck * 0.06;
+    p.tail.rotation.x = 0.35;
+    p.legL.rotation.x = -1.3; p.legR.rotation.x = -1.3;
+    p.wingL.rotation.z = 0.05; p.wingR.rotation.z = -0.05;
+    const climb = Math.abs(P.vy) > 0.1 ? Math.sin(t * 0.5) : 0;
+    p.body.position.y += climb * 0.02;
+  } else if (!P.onGround && !P.swim) {
+    const flap = P.flapT > 0 ? Math.sin((14 - P.flapT) / 14 * Math.PI * 3) : 0;
+    if (P.gliding) { p.wingL.rotation.z = -1.35; p.wingR.rotation.z = 1.35; p.wingL.rotation.y = 0.15; p.wingR.rotation.y = -0.15; }
+    else { const a = 0.6 + flap * 0.9; p.wingL.rotation.z = -a; p.wingR.rotation.z = a; }
+    p.body.rotation.x = P.gliding ? 0.15 : -0.15 + clamp(P.vy * 0.03, -0.3, 0.3);
+    p.legL.rotation.x = 0.9; p.legR.rotation.x = 0.9;
+  } else {
+    const hop = P.hopT > 0 && Math.hypot(P.vx, P.vz) > 0.5 ? Math.abs(Math.sin(P.hopT * 0.35)) : 0;
+    p.body.position.y = 0.18 + hop * 0.08;
+    p.head.rotation.x = -peck * 0.7 + Math.sin(t * 0.05) * 0.03;
+    p.head.position.z = 0.2 + peck * 0.08;
+    if (P.swim) { p.wingL.rotation.z = -0.3 + Math.sin(t * 0.3) * 0.3; p.wingR.rotation.z = 0.3 - Math.sin(t * 0.3) * 0.3; }
+  }
+  if (P.peckT > 0 && !P.cling && !P.onGround) p.head.rotation.x = -peck * 0.6;
+  // Licht
+  M.shade(P.x, P.y + 0.3, P.z);
+  // Zunge zeichnen
+  if (!P.tongueMesh) {
+    P.tongueMesh = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 1), new THREE.MeshBasicMaterial({ color: 0xff8fa8 }));
+    G.scene.add(P.tongueMesh);
+  }
+  const tm = P.tongueMesh;
+  if (P.tongue && P.tongue.len > 0.05 && P.tongue.hx != null) {
+    const tg = P.tongue;
+    tm.visible = true;
+    tm.position.set(tg.hx + tg.dx * tg.len / 2, tg.hy + tg.dy * tg.len / 2, tg.hz + tg.dz * tg.len / 2);
+    tm.scale.set(1, 1, tg.len);
+    tm.lookAt(tg.hx + tg.dx * tg.len, tg.hy + tg.dy * tg.len, tg.hz + tg.dz * tg.len);
+  } else tm.visible = false;
+}
+
+const _v = new THREE.Vector3();
+export function updateCamera(P, dt) {
+  const c = R.camera;
+  const tx = P.x, ty = P.y + (P.cling ? 0.55 : 0.5), tz = P.z;
+  // weich folgen (vertikal etwas träger, damit Stufen nicht ruckeln)
+  cam.cx = cam.cx ? lerp(cam.cx, tx, 0.35) : tx;
+  cam.cy = cam.cy ? lerp(cam.cy, ty, 0.2) : ty;
+  cam.cz = cam.cz ? lerp(cam.cz, tz, 0.35) : tz;
+  const d = camDir();
+  if (cam.fp) {
+    c.position.set(cam.cx + Math.sin(P.yaw) * 0.15, cam.cy - 0.05, cam.cz + Math.cos(P.yaw) * 0.15);
+    cam.curDist = 0;
+  } else {
+    // Kamera hinter dem Specht, Kollision mit Blöcken
+    const want = cam.dist;
+    const hit = World.raycast(cam.cx, cam.cy, cam.cz, -d.x, -d.y, -d.z, want + 0.3, id => OPAQ[id] === 1);
+    let dist = want;
+    if (hit) dist = Math.max(0.6, hit.t - 0.25);
+    cam.curDist = cam.curDist ? Math.min(dist, lerp(cam.curDist, dist, 0.15)) : dist;
+    c.position.set(cam.cx - d.x * cam.curDist, cam.cy - d.y * cam.curDist + 0.12, cam.cz - d.z * cam.curDist);
+  }
+  _v.set(c.position.x + d.x, c.position.y + d.y, c.position.z + d.z);
+  c.lookAt(_v);
+  if (G.shake > 0 && opts.shake !== false) {
+    c.position.x += (Math.random() - 0.5) * G.shake * 0.3; c.position.y += (Math.random() - 0.5) * G.shake * 0.3;
+    G.shake *= 0.86; if (G.shake < 0.01) G.shake = 0;
+  }
+  void dt; void WY; void LEAVES; void PLATFORM; void HEARTROOT; void countItem; void removeItem; void freeAt;
+}

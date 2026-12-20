@@ -1,0 +1,14 @@
+{
+  "name": "peckventure-3d",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Peckventure 3D – Specht-Abenteuer in einer Voxel-Welt",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=iife --minify --outfile=dist/peck3d.js",
+    "dev": "esbuild src/main.js --bundle --format=iife --outfile=dist/peck3d.js --watch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  }
+}
