@@ -12,6 +12,9 @@ cp -r "$ROOT/desktop/game" "$ROOT/desktop/src" "$ROOT/desktop/build" "$B/"
 cd "$B"
 # immer abgleichen, damit neue Abhängigkeiten (z. B. ws) mitkommen
 npm install --no-audit --no-fund
+# Windows-Signatur: ist ein Code-Signing-Zertifikat hinterlegt (CSC_LINK + CSC_KEY_PASSWORD,
+# z. B. die .pfx-Datei), signiert electron-builder Installer und Programm automatisch.
+if [ -n "$CSC_LINK$WIN_CSC_LINK" ]; then echo "Windows: wird signiert"; else export CSC_IDENTITY_AUTO_DISCOVERY=false; echo "Windows: kein Zertifikat hinterlegt - unsigniert"; fi
 npx electron-builder --win nsis portable --x64
 npx electron-builder --linux dir --x64
 python "$ROOT/desktop/scripts/pack-linux.py" "$B/dist/linux-unpacked" "$ROOT/Downloads-Release/Peckventure-Linux-Installer.tar.gz" "$ROOT/desktop"

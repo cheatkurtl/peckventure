@@ -85,6 +85,10 @@ Steuerung: linker Daumen bewegt (Stick), rechte Bildschirmhälfte wischen schaut
 Am Handy kann man einer Welt im selben WLAN beitreten oder selbst eine öffnen, der PC-Spieler können beitreten.
 Die APK wird bei jedem Release automatisch von GitHub Actions gebaut (`.github/workflows/android.yml`, Projekt in `mobile/`).
 
+## Signaturen
+
+Siehe [SIGNIEREN.md](SIGNIEREN.md): Die APK ist fest signiert, für Windows ist der Build auf ein Code-Signing-Zertifikat vorbereitet.
+
 ## Updates
 
 Der Launcher prüft beim Start, ob es auf GitHub eine neuere Version gibt, und bietet ein Update an. Unter Windows lädt er den Installer herunter und startet ihn. Unter Linux landet das neue Archiv im Download-Ordner.

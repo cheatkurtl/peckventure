@@ -27,7 +27,14 @@
     ],
     "win": {
       "icon": "build/icon.ico",
-      "artifactName": "Peckventure-${version}-${os}-${target}.${ext}"
+      "artifactName": "Peckventure-${version}-${os}-${target}.${ext}",
+      "signtoolOptions": {
+        "signingHashAlgorithms": [
+          "sha256"
+        ],
+        "rfc3161TimeStampServer": "http://timestamp.digicert.com",
+        "publisherName": "Peckventure"
+      }
     },
     "nsis": {
       "oneClick": false,
