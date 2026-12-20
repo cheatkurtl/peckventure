@@ -1,6 +1,6 @@
 {
   "name": "peckventure-android",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "private": true,
   "description": "Peckventure 3D als Android-App (Capacitor)",
   "scripts": {

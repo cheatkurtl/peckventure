@@ -78,7 +78,8 @@ const LookShader = {
 import { World, WX, WY, WZ, CS, NCX, NCY, NCZ } from './world.js';
 import { buildSection } from './mesher.js';
 import { SunInfo } from './models.js';
-import { buildAtlasData, TSZ } from './textures.js';
+import { buildAtlasData, TSZ, TEX_NAMES } from './textures.js';
+import { buildHD } from './hdtex.js';
 
 export { THREE };
 
@@ -135,6 +136,15 @@ uniform vec3 uSkyCol; uniform vec3 uAmb; uniform vec3 uTorch; uniform vec3 uFogC
 uniform float uFogFar; uniform float uTime; uniform float uUnder; uniform float uFlash;
 layout(location = 0) out vec4 fragColor;
 uniform sampler2D uShadowMap; uniform mat4 uShadowM; uniform float uShadowOn; uniform vec3 uSunDirW;
+#ifdef HD
+uniform sampler2DArray uNrm; uniform vec3 uLDir; uniform vec3 uLCol; uniform vec3 uZen; uniform vec3 uHor; uniform float uDay;
+vec3 skyRefl(vec3 d) {
+  float y = clamp(d.y, 0.0, 1.0);
+  vec3 c = mix(uHor, uZen, pow(y, 0.5));
+  float sd = max(dot(d, uSunDirW), 0.0);
+  return c + uLCol * (pow(sd, 400.0) * 6.0 + pow(sd, 12.0) * 0.25) * uDay;
+}
+#endif
 in vec2 vUv;
 flat in float vLayer;
 in float vSky; in float vBlk; in float vAO; in float vShade;
@@ -153,10 +163,38 @@ void main() {
     if (t.a < 0.5) discard;
   #endif
   vec3 albedo = t.rgb;
+  #ifdef HD
+    vec3 V = normalize(cameraPosition - vWPos);
+    vec3 Ng = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+    if (dot(Ng, V) < 0.0) Ng = -Ng;
+    vec3 N = Ng; float spec = 0.0;
+    #ifdef WATER
+      // Wellen: zwei wandernde Rauschfelder als Normale
+      vec2 wp = vWPos.xz;
+      float e = 0.08;
+      #define WH(q) (vnoise((q) * 1.3 + vec2(uTime * 0.35, uTime * 0.2)) * 0.6 + vnoise((q) * 3.1 - vec2(uTime * 0.5, -uTime * 0.27)) * 0.3 + vnoise((q) * 7.0 + vec2(uTime * 0.8, uTime * 0.6)) * 0.1)
+      float h0 = WH(wp), hx = WH(wp + vec2(e, 0.0)), hz = WH(wp + vec2(0.0, e));
+      if (Ng.y > 0.5) N = normalize(vec3(-(hx - h0) / e * 0.22, 1.0, -(hz - h0) / e * 0.22));
+      spec = 1.0;
+    #else
+      vec3 dp1 = dFdx(vWPos), dp2 = dFdy(vWPos); vec2 du1 = dFdx(vUv), du2 = dFdy(vUv);
+      vec3 p2 = cross(dp2, Ng), p1 = cross(Ng, dp1);
+      vec3 T = p2 * du1.x + p1 * du2.x, Bt = p2 * du1.y + p1 * du2.y;
+      float im = inversesqrt(max(max(dot(T, T), dot(Bt, Bt)), 1e-12));
+      vec4 nm = texture(uNrm, vec3(vUv, vLayer));
+      vec3 tn = nm.xyz * 2.0 - 1.0;
+      N = normalize(T * im * tn.x + Bt * im * tn.y + Ng * tn.z);
+      spec = nm.a;
+    #endif
+  #endif
   #ifndef WATER
     // großflächige Farbvariation, damit sich Gras, Sand und Fels nicht sichtbar wiederholen
     vec2 mp = vWPos.xz * 0.045 + vec2(vWPos.y * 0.02);
     albedo *= 0.9 + 0.2 * vnoise(mp + vnoise(mp * 2.7) * 0.8);
+    #ifdef HD
+      // natürlichere, etwas gedämpfte Farben
+      albedo = mix(vec3(dot(albedo, vec3(0.3, 0.55, 0.15))), albedo, 0.86);
+    #endif
   #endif
   // Sonnenschatten aus der Schattenkarte (4 Proben, weiche Kanten)
   float sunVis = 1.0;
@@ -166,29 +204,63 @@ void main() {
     vec3 sc = sh.xyz / sh.w;
     if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
       float s = 0.0;
+      #ifdef HD
+      const vec2 PD[8] = vec2[8](vec2(-0.6, -0.3), vec2(0.4, -0.7), vec2(0.8, 0.2), vec2(-0.2, 0.8), vec2(-0.9, 0.5), vec2(0.1, 0.1), vec2(0.6, 0.85), vec2(-0.5, -0.95));
+      float rot = h21(gl_FragCoord.xy) * 6.283;
+      mat2 RM = mat2(cos(rot), sin(rot), -sin(rot), cos(rot));
+      for (int i = 0; i < 8; i++) s += step(sc.z - 0.0004, texture(uShadowMap, sc.xy + RM * PD[i] * (1.6 / SMSZ)).r);
+      s *= 0.125;
+      #else
       for (int i = 0; i < 4; i++) {
         vec2 o = vec2(float(i % 2) - 0.5, float(i / 2) - 0.5) * (1.2 / 1024.0);
         s += step(sc.z - 0.0006, texture(uShadowMap, sc.xy + o).r);
       }
       s *= 0.25;
+      #endif
       float ndl = dot(N, uSunDirW);
       float facing = mod(floor(vFlags / 1.0), 2.0) > 0.5 ? 1.0 : smoothstep(-0.05, 0.2, ndl);
       float edge = smoothstep(0.0, 0.08, min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y)));
       sunVis = mix(1.0, min(s, facing), edge);
     }
   }
-  float sky = pow(vSky, 1.6) * (1.0 - uShadowOn * 0.5 * (1.0 - sunVis));
   float blk = pow(vBlk, 2.1) * 1.15;
+  #ifdef HD
+    float sky = pow(vSky, 1.6);
+    // ohne Schattenkarte: Sonne nur dort, wo freier Himmel ist
+    float sunM = uShadowOn > 0.01 ? mix(smoothstep(0.7, 1.0, vSky), sunVis, uShadowOn) : smoothstep(0.75, 1.0, vSky);
+    float foliage = step(0.5, mod(vFlags, 2.0)) + step(3.5, vFlags);
+    float ndg = dot(Ng, uLDir);
+    float ndl = max(dot(N, uLDir), 0.0) * smoothstep(-0.03, 0.15, ndg);
+    if (foliage > 0.5) ndl = 0.35 + 0.65 * max(dot(N, uLDir), 0.0) * 0.8 + 0.25 * max(-ndg, 0.0);
+    vec3 sunL = uLCol * ndl * sunM;
+    vec3 hemi = uSkyCol * sky * (0.6 + 0.4 * N.y) * 0.58;
+    float aoF = mix(1.0, vShade, 0.35) * vAO;
+    vec3 light = (sunL + hemi + uAmb * (0.4 + 0.6 * sky)) * aoF + uTorch * blk * vAO + vec3(uFlash) * sky;
+    vec3 col = albedo * light;
+    // Glanzlicht der Sonne
+    vec3 H = normalize(uLDir + V);
+    float sp = pow(max(dot(N, H), 0.0), mix(24.0, 220.0, spec)) * spec * sunM * step(0.0, ndg);
+    col += uLCol * sp * (0.4 + spec * 1.6);
+  #else
+  float sky = pow(vSky, 1.6) * (1.0 - uShadowOn * 0.5 * (1.0 - sunVis));
   vec3 light = uSkyCol * sky + uTorch * blk + uAmb * (0.35 + 0.65 * sky) + vec3(uFlash) * sky;
   light *= vAO * vShade;
   vec3 col = albedo * light;
+  #endif
   float glow = mod(floor(vFlags / 2.0), 2.0);
   if (glow > 0.5) {
     float lum = max(albedo.r, max(albedo.g, albedo.b));
     col += albedo * 2.2 * smoothstep(0.42, 0.95, lum);
   }
   float alpha = 1.0;
-  #ifdef WATER
+  #if defined(WATER) && defined(HD)
+    float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    vec3 refl = skyRefl(reflect(-V, N)) * (0.25 + 0.75 * sky);
+    vec3 deep = vec3(0.02, 0.09, 0.12) * (light + 0.05);
+    col = mix(albedo * light * 0.55 + deep, refl, clamp(fres * 1.4, 0.0, 1.0) * smoothstep(0.2, 0.9, vSky));
+    col += uLCol * pow(max(dot(reflect(-uLDir, N), V), 0.0), 300.0) * 3.0 * sunM;
+    alpha = clamp(0.72 + fres * 0.6, 0.0, 0.97);
+  #elif defined(WATER)
     float fres = clamp(1.0 - abs(normalize(cameraPosition - vWPos).y), 0.0, 1.0);
     // Himmel spiegelt sich bei flachem Blickwinkel, Sonnenglitzern auf den Wellen
     col = mix(col, uFogCol * (0.35 + 0.5 * sky), pow(fres, 3.0) * 0.55 * sky);
@@ -201,6 +273,12 @@ void main() {
   fog = fog * fog * (3.0 - 2.0 * fog) + fd * 0.05;
   fog = clamp(fog, 0.0, 1.0);
   vec3 fogCol = uFogCol;
+  #ifdef HD
+    vec3 vd = normalize(vWPos - cameraPosition);
+    fogCol += uLCol * pow(max(dot(vd, uLDir), 0.0), 6.0) * 0.35 * uDay;
+    // Bodennebel in Tälern
+    fog = clamp(fog + (1.0 - exp(-vDist * 0.004)) * smoothstep(46.0, 30.0, vWPos.y) * 0.18 * uDay, 0.0, 1.0);
+  #endif
   if (uUnder > 0.5) { fog = clamp(vDist / 18.0, 0.0, 1.0); fogCol = vec3(0.05, 0.16, 0.3) * (0.3 + uSkyCol.g); }
   col = mix(col, fogCol, fog);
   fragColor = vec4(col, alpha);
@@ -210,7 +288,10 @@ const SKY_VS = `
 out vec3 vDir;
 void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY_FS = `
-uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uNight; uniform float uTime;
+uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uNight; uniform float uTime; uniform float uWet;
+float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+float cfbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += vn(p) * a; p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
 layout(location = 0) out vec4 fragColor;
 in vec3 vDir;
 float h(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -230,6 +311,23 @@ void main() {
     float s = h(g);
     if (s > 0.9975) col += vec3(1.0, 0.96, 0.9) * uNight * uNight * uNight * (0.6 + 0.4 * sin(uTime * 2.0 + s * 300.0)) * clamp(d.y * 3.0, 0.0, 1.0) * 1.4;
   }
+  #ifdef HD
+  // Luftperspektive: Dunst über dem Horizont, Lichthof um die Sonne
+  col += uSunCol * pow(max(sd, 0.0), 3.0) * 0.12 * (1.0 - uNight);
+  if (d.y > 0.0) {
+    vec2 cp = d.xz / (d.y + 0.1) * 1.4 + vec2(uTime * 0.01, uTime * 0.004);
+    float n = cfbm(cp);
+    float cov = mix(0.55, 0.32, uWet);
+    float dens = smoothstep(cov, cov + 0.3, n) * smoothstep(0.0, 0.22, d.y);
+    float n2 = cfbm(cp + uSunDir.xz * 0.08);
+    float lit = clamp(0.75 + (n - n2) * 5.0, 0.25, 1.25);
+    vec3 shadowC = mix(uHorizon, uZenith, 0.35) * 0.75;
+    vec3 litC = mix(uSunCol * 0.9 + vec3(0.25), vec3(0.07, 0.085, 0.13), uNight);
+    vec3 cc = mix(shadowC, litC, lit * (1.0 - uWet * 0.6));
+    cc += uSunCol * pow(max(sd, 0.0), 8.0) * 0.8 * (1.0 - dens) * (1.0 - uNight);
+    col = mix(col, cc, dens * 0.95);
+  }
+  #endif
   fragColor = vec4(col, 1.0);
 }`;
 
@@ -247,37 +345,34 @@ export const R = {
     r.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(opts.fov3 || 72, innerWidth / innerHeight, 0.05, 900);
-    // Texturen
-    const { data, count } = buildAtlasData();
-    const tex = new THREE.DataArrayTexture(data, TSZ, TSZ, count);
-    tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType;
-    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapLinearFilter;
-    tex.generateMipmaps = true; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    tex.needsUpdate = true;
-    this.atlas = tex;
+    this.hd = this.hdLevel();
     this.uniforms = {
-      uTex: { value: tex }, uTime: { value: 0 }, uSkyCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.1, 0.1, 0.12) },
+      uTex: { value: null }, uNrm: { value: null },
+      uLDir: { value: new THREE.Vector3(0, 1, 0) }, uLCol: { value: new THREE.Color(1, 1, 1) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uDay: { value: 1 }, uTime: { value: 0 }, uSkyCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.1, 0.1, 0.12) },
       uTorch: { value: new THREE.Color(1.3, 0.82, 0.45) }, uFogCol: { value: new THREE.Color(0.6, 0.75, 0.9) }, uFogFar: { value: 100 },
       uUnder: { value: 0 }, uFlash: { value: 0 }, uWave: { value: 1 },
       uShadowMap: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) },
     };
     // Schattenkarte: Gelände aus Sonnenrichtung in eine Tiefentextur
-    const SM = 1024;
+    const SM = this.hd >= 2 ? 2048 : 1024;
+    this.smSize = SM;
     this.shadowRT = new THREE.WebGLRenderTarget(SM, SM, { depthBuffer: true });
     this.shadowRT.depthTexture = new THREE.DepthTexture(SM, SM, THREE.UnsignedIntType);
     this.shadowRT.depthTexture.minFilter = this.shadowRT.depthTexture.magFilter = THREE.NearestFilter;
     this.uniforms.uShadowMap.value = this.shadowRT.depthTexture;
     this.shadowCam = new THREE.OrthographicCamera(-44, 44, 44, -44, 0.5, 200);
     this.shadowCam.layers.set(1);
-    this.depthMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: DEPTH_VS, fragmentShader: DEPTH_FS, uniforms: { uTex: { value: tex } }, side: THREE.DoubleSide });
+    this.depthMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: DEPTH_VS, fragmentShader: DEPTH_FS, uniforms: { uTex: { value: null } }, side: THREE.DoubleSide });
+    this.setAtlas();
     this.shadowFrame = 0;
-    const mk = (defs, o) => new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: TERRAIN_VS, fragmentShader: TERRAIN_FS, uniforms: this.uniforms, defines: defs }, o));
+    const mk = (defs, o) => new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: TERRAIN_VS, fragmentShader: TERRAIN_FS, uniforms: this.uniforms, defines: Object.assign(this.hdDefs(), defs) }, o));
     this.matOp = mk({}, {});
     this.matCut = mk({}, { side: THREE.DoubleSide });
     this.matWat = mk({ WATER: 1 }, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
     // Himmel
-    this.skyU = { uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) }, uNight: { value: 0 }, uTime: { value: 0 } };
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: this.skyU, side: THREE.BackSide, depthWrite: false }));
+    this.skyU = { uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) }, uNight: { value: 0 }, uTime: { value: 0 }, uWet: { value: 0 } };
+    this.uniforms.uZen.value = this.skyU.uZenith.value; this.uniforms.uHor.value = this.skyU.uHorizon.value;
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, defines: this.hdDefs() }));
     this.sky.renderOrder = -10; this.sky.frustumCulled = false;
     this.scene.add(this.sky);
     this.buildClouds();
@@ -298,6 +393,50 @@ export const R = {
     this.pack = { fog: 1, shadows: false, exposure: 1, bloom: null };
     this.applyOpts();
     addEventListener('resize', () => this.resize());
+  },
+  // HD-Stufe: 0 = klassische Pixel-Texturen, 1 = HD 64, 2 = HD 128
+  hdLevel() { return opts.hd3 === undefined ? 2 : opts.hd3; },
+  hdDefs() { return this.hd > 0 ? { HD: 1, SMSZ: (this.smSize || 1024).toFixed(1) } : {}; },
+  hdBuildMs: 0,
+  // Textur-Array (und bei HD die Normal-Map) neu aufbauen - nach Texturpaket- oder Qualitätswechsel
+  setAtlas() {
+    const t0 = performance.now();
+    const { data, count } = buildAtlasData();
+    let S = TSZ, alb = data, nrm = null;
+    if (this.hd > 0) { S = this.hd >= 2 ? 128 : 64; const r = buildHD(data, TEX_NAMES, TSZ, S); alb = r.albedo; nrm = r.normal; }
+    const mkTex = (d, srgb) => {
+      const t = new THREE.DataArrayTexture(d, S, S, count);
+      t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
+      t.magFilter = this.hd > 0 ? THREE.LinearFilter : THREE.NearestFilter;
+      t.minFilter = this.hd > 0 ? THREE.LinearMipmapLinearFilter : THREE.NearestMipmapLinearFilter;
+      t.generateMipmaps = true; t.anisotropy = this.hd > 0 ? 8 : 4;
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
+      return t;
+    };
+    if (this.atlas) this.atlas.dispose();
+    if (this.nrmTex) { this.nrmTex.dispose(); this.nrmTex = null; }
+    this.atlas = mkTex(alb, true);
+    if (nrm) this.nrmTex = mkTex(nrm, false);
+    this.uniforms.uTex.value = this.atlas; this.uniforms.uNrm.value = this.nrmTex || this.atlas;
+    if (this.depthMat) this.depthMat.uniforms.uTex.value = this.atlas;
+    this.hdBuildMs = Math.round(performance.now() - t0);
+  },
+  // Qualitätswechsel zur Laufzeit: Texturen neu, Shader neu übersetzen
+  setHD(level) {
+    if (level === this.hd) return;
+    this.hd = level;
+    const SM = level >= 2 ? 2048 : 1024;
+    if (SM !== this.smSize) {
+      this.smSize = SM; this.shadowRT.dispose();
+      this.shadowRT = new THREE.WebGLRenderTarget(SM, SM, { depthBuffer: true });
+      this.shadowRT.depthTexture = new THREE.DepthTexture(SM, SM, THREE.UnsignedIntType);
+      this.shadowRT.depthTexture.minFilter = this.shadowRT.depthTexture.magFilter = THREE.NearestFilter;
+      this.uniforms.uShadowMap.value = this.shadowRT.depthTexture;
+    }
+    this.setAtlas();
+    for (const [m, d] of [[this.matOp, {}], [this.matCut, {}], [this.matWat, { WATER: 1 }]]) { m.defines = Object.assign(this.hdDefs(), d); m.needsUpdate = true; }
+    this.sky.material.defines = this.hdDefs(); this.sky.material.needsUpdate = true;
+    if (this.clouds) this.clouds.visible = level === 0;
   },
   applyOpts() {
     this.rd = opts.rd3 || 96;
@@ -353,6 +492,7 @@ export const R = {
     cells.forEach(([x, z], i) => { m.makeScale(CELL, 2.5, CELL); m.setPosition((x - N / 2) * CELL, 0, (z - N / 2) * CELL); im.setMatrixAt(i, m); });
     im.frustumCulled = false;
     this.clouds = im; this.cloudSpan = N * CELL;
+    im.visible = this.hd === 0;
     this.scene.add(im);
   },
 
@@ -450,6 +590,16 @@ export const R = {
     this.sky.position.copy(camPos);
     if (this.grade) this.grade.uniforms.uWarm.value = dusk;
     this.shadowStrength = THREE.MathUtils.clamp(sd.y * 4, 0, 1) * (1 - weatherDark * 0.9);
+    // HD-Licht: tagsüber die Sonne, nachts schwaches Mondlicht von gegenüber
+    const up = sd.y > -0.02;
+    this.uniforms.uLDir.value.copy(up ? sd : this._sv.copy(sd).negate());
+    if (!up) this.uniforms.uLDir.value.y = Math.max(this.uniforms.uLDir.value.y, 0.25);
+    this.uniforms.uLDir.value.normalize();
+    if (up) this.uniforms.uLCol.value.setRGB(1.05, 0.93 - dusk * 0.28, 0.8 - dusk * 0.42).multiplyScalar(0.88 * THREE.MathUtils.clamp(sd.y * 5 + 0.1, 0, 1) * (1 - weatherDark * 0.75));
+    else this.uniforms.uLCol.value.setRGB(0.045, 0.06, 0.11).multiplyScalar(THREE.MathUtils.clamp(-sd.y * 4, 0, 1) * (1 - weatherDark * 0.8));
+    this.uniforms.uSunDirW.value.copy(sd);
+    this.uniforms.uDay.value = day * (1 - weatherDark * 0.7);
+    this.skyU.uWet.value = weatherDark;
     return { day, sd };
   },
   _sv: new THREE.Vector3(), _sp: new THREE.Vector3(), _bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),

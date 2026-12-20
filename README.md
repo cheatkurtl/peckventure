@@ -80,6 +80,17 @@ Im Kreativmodus bist du unverwundbar, kannst fliegen, baust Blöcke sofort ab, B
 
 Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Auf einem Dauerserver steuert der Server Zeit, Wetter und Gegner.
 
+## Grafik (3D)
+
+Seit 2.7 sieht Peckventure standardmäßig realistisch aus:
+- **HD-Texturen** (128 px) mit Feinstruktur, Relief (Normal-Maps) und Glanz – alles wird beim Start berechnet, ohne Bilddateien
+- **Sonnenlicht** mit weichen Schatten, Glanzlichtern und Mondlicht in der Nacht
+- **Wasser** mit Wellen, Himmelsspiegelung und Sonnenglitzern
+- **Himmel** mit weichen Wolken, Dunst und Lichthof um die Sonne
+- Natürliche Böden werden je Block gedreht, damit kein Kachelmuster entsteht
+
+Unter *Optionen → Grafikstufe* gibt es *Niedrig* (Pixel-Texturen, schnell), *Mittel* (HD 64), *Hoch* und *Ultra*. *Texturen* lässt sich auch einzeln umstellen. Auf dem Handy startet das Spiel mit HD 64 ohne Schatten.
+
 ## Tiere, Hunger und Kochen (3D)
 
 **Tiere** leben friedlich an der Oberfläche und laufen weg, wenn du ihnen zu nahe kommst oder sie pickst:
@@ -88,7 +99,9 @@ Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Au
 - **Igel** – rollt sich ein, wenn du nah kommst; Stacheln, manchmal eine Schnecke
 - **Schnecke** – langsam, vor allem in der Moorsenke und nachts
 
-Haselnüsse fallen auch manchmal aus Eichenlaub.
+Haselnüsse fallen auch manchmal aus Eichenlaub. Jedes Tier hat eigene Laute.
+
+Im **Mehrspieler** sehen alle dieselben Tiere: Jeder Spieler kümmert sich um die Tiere in seiner Nähe und schickt ihre Positionen an die anderen. Pickt ein Mitspieler ein Tier, bekommt er die Beute.
 
 **Hunger:** Die zehn Nüsse neben der Ausdauer zeigen deine Sättigung. Sie sinkt langsam, schneller beim Sprinten, Fliegen und Picken. Bist du satt (mehr als 7 Nüsse), heilst du von selbst. Bei leerem Magen verlierst du Leben, aber nie unter 10. Essen: Rechtsklick mit dem Essen in der Hand. Im Kreativmodus gibt es keinen Hunger.
 

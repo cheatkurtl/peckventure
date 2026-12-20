@@ -198,7 +198,7 @@ export const TexPacks = {
       else d = p.id === 'standard' ? base.slice() : p.f(name, base.slice());
       setTexData(name, d);
     }
-    if (R.atlas) { R.atlas.image.data.set(buildAtlasData().data); R.atlas.needsUpdate = true; }
+    if (R.atlas) R.setAtlas();
     clearBlockIcons();
     this.previews = {};
   },

@@ -7,6 +7,11 @@ import { RT, OPAQ, TEX, GLOW, WATER, FERN, FLOWER, MUSHROOM } from './blocks.js'
 import { TEX_INDEX } from './textures.js';
 
 const AO = [0.42, 0.62, 0.8, 1.0];
+// Natürliche Texturen werden je Block zufällig gedreht (oben) oder gespiegelt (Seiten),
+// damit sich auf großen Flächen kein Kachelmuster zeigt
+const ROT_NAMES = ['dirt', 'grass_top', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'snow', 'mud', 'swamp_top', 'bedrock', 'sandstone_top', 'amber', 'iron', 'oak_top', 'pine_top', 'birch_top', 'rot_top', 'ice'];
+const FLIP_NAMES = ['dirt', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'mud', 'bedrock', 'grass_side', 'snow_side', 'swamp_side', 'amber', 'iron', 'oak_side', 'pine_side', 'birch_side', 'rot_side', 'sandstone'];
+let ROT = null, FLIP = null;
 const SHADE = [0.82, 0.82, 1.0, 0.55, 0.7, 0.7]; // +X -X +Y -Y +Z -Z
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -87,6 +92,8 @@ export function buildSection(cx, cy, cz) {
         U[0] = U[1] = U[2] = 0; V[0] = V[1] = V[2] = 0; U[ua] = 1; V[va] = 1;
         const tex = TEX[id][a === 1 ? (s > 0 ? 0 : 2) : 1];
         const layer = TEX_INDEX[tex];
+        if (!ROT) { ROT = new Set(ROT_NAMES.map(n => TEX_INDEX[n])); FLIP = new Set(FLIP_NAMES.map(n => TEX_INDEX[n])); }
+        const hv = (ROT.has(layer) || FLIP.has(layer)) ? (hash(x, y, z) * 8) | 0 : 0;
         const corners = s > 0 ? [[0, 0], [1, 0], [1, 1], [0, 1]] : [[0, 0], [0, 1], [1, 1], [1, 0]];
         let aoSum02 = 0, aoSum13 = 0;
         for (let k = 0; k < 4; k++) {
@@ -102,6 +109,10 @@ export function buildSection(cx, cy, cz) {
           const ox = c[0] - x, oy = c[1] - y, oz = c[2] - z;
           if (a === 1) { tu = ox; tv = oz; } else if (a === 0) { tu = s > 0 ? 1 - oz : oz; tv = oy; } else { tu = s > 0 ? ox : 1 - ox; tv = oy; }
           if (isPlat && a !== 1) tv = tv * 0.22 + 0.78;
+          if (hv) {
+            if (a === 1 && ROT.has(layer)) { for (let r = hv & 3; r > 0; r--) { const t0 = tu; tu = tv; tv = 1 - t0; } }
+            else if (a !== 1 && FLIP.has(layer) && (hv & 4)) tu = 1 - tu;
+          }
           uv[k] = [tu, tv];
           // Nachbarzellen für AO & weiches Licht
           q[0] = nx; q[1] = ny; q[2] = nz;
