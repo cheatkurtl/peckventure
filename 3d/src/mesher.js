@@ -27,7 +27,12 @@ class Buf {
   out() {
     if (!this.n) return null;
     return {
-      pos: new Float32Array(this.p), uv: new Float32Array(this.uv), aL: new Float32Array(this.l), aS: new Float32Array(this.s),
+      // kompaktes Format (16 statt 44 Byte je Ecke): Position in 1/64 Block, Rest als Bytes
+      // 4 Komponenten: Direct3D (ANGLE unter Windows) kennt kein 3×16-Bit-Format und müsste sonst umrechnen
+      pos: (() => { const n = this.p.length / 3, o = new Int16Array(n * 4); for (let i = 0; i < n; i++) { o[i * 4] = Math.round(this.p[i * 3] * 64); o[i * 4 + 1] = Math.round(this.p[i * 3 + 1] * 64); o[i * 4 + 2] = Math.round(this.p[i * 3 + 2] * 64); } return o; })(),
+      uv: Uint8Array.from(this.uv, v => Math.round(v * 255)),
+      aL: Uint8Array.from(this.l, (v, i) => (i & 3) === 0 ? v : Math.round(v * 255)),
+      aS: Uint8Array.from(this.s, (v, i) => (i & 1) === 0 ? Math.round(v * 255) : v),
       idx: this.n > 65535 ? new Uint32Array(this.i) : new Uint16Array(this.i),
     };
   }

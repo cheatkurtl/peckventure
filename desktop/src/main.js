@@ -20,6 +20,10 @@ function saveCfg(c) {
 }
 
 let launcher = null, game = null;
+// Leistung: immer die schnelle Grafikkarte nutzen, auch wenn Chromium sie auf seine Sperrliste setzt
+app.commandLine.appendSwitch('force_high_performance_gpu');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
 const webPreferences = { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
 
 function createLauncher() {

@@ -43,12 +43,13 @@ flat out float vFlags;
 out float vDist;
 out vec3 vWPos;
 void main() {
-  vec3 p = position;
+  vec3 p = position * (1.0 / 64.0);
+  vec3 p0 = p;
   float fl = aS.y;
   float wind = mod(fl, 2.0);
   float leaf = step(3.5, fl);
   #ifdef WATER
-    p.y += (sin(uTime * 1.6 + p.x * 0.9 + p.z * 0.6) * 0.04 + sin(uTime * 2.3 - p.z * 1.3) * 0.025) * step(0.5, fract(position.y));
+    p.y += (sin(uTime * 1.6 + p.x * 0.9 + p.z * 0.6) * 0.04 + sin(uTime * 2.3 - p.z * 1.3) * 0.025) * step(0.5, fract(p0.y));
   #endif
   if (wind > 0.5) {
     float s = sin(uTime * 2.1 + p.x * 0.8 + p.z * 0.55) + sin(uTime * 3.3 + p.z * 1.1) * 0.4;
@@ -58,7 +59,7 @@ void main() {
     p.x += sin(uTime * 1.3 + p.y * 0.7 + p.z * 0.4) * 0.035;
     p.z += cos(uTime * 1.1 + p.x * 0.6) * 0.03;
   }
-  vUv = uv; vLayer = aL.x; vSky = aL.y; vBlk = aL.z; vAO = aL.w; vShade = aS.x; vFlags = fl;
+  vUv = uv; vLayer = aL.x; vSky = aL.y * (1.0 / 255.0); vBlk = aL.z * (1.0 / 255.0); vAO = aL.w * (1.0 / 255.0); vShade = aS.x * (1.0 / 255.0); vFlags = fl;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vDist = length(mv.xyz);
   vWPos = (modelMatrix * vec4(p, 1.0)).xyz;
@@ -68,7 +69,7 @@ void main() {
 const DEPTH_VS = /* glsl */`
 in vec4 aL;
 out vec2 vUv; out float vLayer;
-void main() { vUv = uv; vLayer = aL.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+void main() { vUv = uv; vLayer = aL.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position * (1.0 / 64.0), 1.0); }`;
 const DEPTH_FS = /* glsl */`
 precision highp sampler2DArray;
 uniform sampler2DArray uTex;
@@ -108,7 +109,7 @@ void main() {
     if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
       float s = 0.0;
       for (int i = 0; i < 4; i++) {
-        vec2 o = vec2(float(i % 2) - 0.5, float(i / 2) - 0.5) * (1.4 / 2048.0);
+        vec2 o = vec2(float(i % 2) - 0.5, float(i / 2) - 0.5) * (1.2 / 1024.0);
         s += step(sc.z - 0.0006, texture(uShadowMap, sc.xy + o).r);
       }
       s *= 0.25;
@@ -178,11 +179,11 @@ export const R = {
   renderer: null, scene: null, camera: null, composer: null, bloom: null,
   matOp: null, matCut: null, matWat: null, sky: null, clouds: null,
   sections: new Map(), spiral: [], rd: 112, uniforms: null,
-  hemi: null, sun: null, buildBudget: 7,
+  hemi: null, sun: null, buildBudget: 3,
 
   init(canvas) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * (opts.res3 || 1));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 1) * (opts.res3 || 1));
     r.setSize(innerWidth, innerHeight, false);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -203,12 +204,12 @@ export const R = {
       uShadowMap: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) },
     };
     // Schattenkarte: Gelände aus Sonnenrichtung in eine Tiefentextur
-    const SM = 2048;
+    const SM = 1024;
     this.shadowRT = new THREE.WebGLRenderTarget(SM, SM, { depthBuffer: true });
     this.shadowRT.depthTexture = new THREE.DepthTexture(SM, SM, THREE.UnsignedIntType);
     this.shadowRT.depthTexture.minFilter = this.shadowRT.depthTexture.magFilter = THREE.NearestFilter;
     this.uniforms.uShadowMap.value = this.shadowRT.depthTexture;
-    this.shadowCam = new THREE.OrthographicCamera(-60, 60, 60, -60, 1, 300);
+    this.shadowCam = new THREE.OrthographicCamera(-44, 44, 44, -44, 0.5, 200);
     this.shadowCam.layers.set(1);
     this.depthMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: DEPTH_VS, fragmentShader: DEPTH_FS, uniforms: { uTex: { value: tex } }, side: THREE.DoubleSide });
     this.shadowFrame = 0;
@@ -237,17 +238,34 @@ export const R = {
     addEventListener('resize', () => this.resize());
   },
   applyOpts() {
-    this.rd = opts.rd3 || 112;
+    this.rd = opts.rd3 || 96;
     this.uniforms.uFogFar.value = this.rd * 0.92;
     this.camera.far = Math.max(600, this.rd * 3); this.camera.fov = opts.fov3 || 72; this.camera.updateProjectionMatrix();
     this.bloom.enabled = opts.bloom3 !== false;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * (opts.res3 || 1));
-    this.resize();
+    this.applyScale();
     // Spirale der Chunk-Säulen sortiert nach Entfernung
     const rc = Math.ceil(this.rd / CS) + 1;
     this.spiral = [];
     for (let dz = -rc; dz <= rc; dz++) for (let dx = -rc; dx <= rc; dx++) if (dx * dx + dz * dz <= rc * rc) this.spiral.push([dx, dz, dx * dx + dz * dz]);
     this.spiral.sort((a, b) => a[2] - b[2]);
+  },
+  dynScale: 1,
+  applyScale() {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * (opts.res3 || 1) * this.dynScale);
+    this.resize();
+  },
+  // Automatische Auflösung: hält das Spiel flüssig, wenn die Grafikkarte nicht hinterherkommt
+  _ft: 16, _ftN: 0,
+  autoScale(dtMs) {
+    if (opts.auto3 === false) { if (this.dynScale !== 1) { this.dynScale = 1; this.applyScale(); } return; }
+    if (dtMs > 80) return; // Ladeknick ignorieren
+    this._ft += (dtMs - this._ft) * 0.05;
+    if (++this._ftN < 45) return;
+    let ns = this.dynScale;
+    if (this._ft > 21) ns = Math.max(0.5, this.dynScale - 0.1);
+    else if (this._ft < 13.5 && this.dynScale < 1) ns = Math.min(1, this.dynScale + 0.05);
+    if (ns !== this.dynScale) { this.dynScale = ns; this.applyScale(); this._ftN = 0; }
+    else this._ftN = 30;
   },
   resize() {
     if (!this.renderer) return;
@@ -280,8 +298,8 @@ export const R = {
   disposeSection(s) { for (const m of s.meshes) { this.scene.remove(m); m.geometry.dispose(); } s.meshes = []; },
   makeMesh(d, mat, x, y, z) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
+    g.setAttribute('position', new THREE.BufferAttribute(d.pos, 4));
+    g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2, true));
     g.setAttribute('aL', new THREE.BufferAttribute(d.aL, 4));
     g.setAttribute('aS', new THREE.BufferAttribute(d.aS, 2));
     g.setIndex(new THREE.BufferAttribute(d.idx, 1));
@@ -315,18 +333,19 @@ export const R = {
         if (Math.abs(cx - pcx) > rc || Math.abs(cz - pcz) > rc) { World.dirty.delete(key); if (this.sections.has(key)) { this.disposeSection(this.sections.get(key)); this.sections.delete(key); } continue; }
         if (!this.sections.has(key)) { World.dirty.delete(key); continue; }
         this.buildKey(key); World.dirty.delete(key);
-        if (performance.now() - t0 > budget * 2) break;
+        if (performance.now() - t0 > budget * 1.5) break;
       }
     }
     // 2. Neue Chunks nach Entfernung
     for (const [dx, dz] of this.spiral) {
       const cx = pcx + dx, cz = pcz + dz;
       if (cx < 0 || cz < 0 || cx >= NCX || cz >= NCZ) continue;
+      let over = false;
       for (let cy = 0; cy < NCY; cy++) {
         const key = (cz * NCX + cx) * NCY + cy;
-        if (!this.sections.has(key)) this.buildKey(key);
+        if (!this.sections.has(key)) { this.buildKey(key); if (performance.now() - t0 > budget) { over = true; break; } }
       }
-      if (performance.now() - t0 > budget) break;
+      if (over) break;
     }
     // 3. Weit entfernte entsorgen
     if ((this._gc = (this._gc || 0) + 1) % 60 === 0) {
@@ -369,15 +388,21 @@ export const R = {
   },
   _sv: new THREE.Vector3(), _sp: new THREE.Vector3(), _bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
   renderShadows(camPos) {
-    const sd = this.skyU.uSunDir.value, on = opts.shadows3 !== false && sd.y > 0.06 ? this.shadowStrength : 0;
+    const sd = this.skyU.uSunDir.value, on = opts.shadows3 === true && sd.y > 0.06 ? this.shadowStrength : 0;
     this.uniforms.uShadowOn.value = on;
     SunInfo.on = on; SunInfo.x = sd.x; SunInfo.y = sd.y; SunInfo.z = sd.z;
     if (on <= 0.01) return;
     // alle 2 Bilder neu (Sonne wandert langsam, Bäume fallen selten)
-    if ((this.shadowFrame++ & 1) && this._lastSC && this._lastSC.distanceToSquared(camPos) < 4) return;
-    const c = this.shadowCam, ts = 120 / 2048;
+    // nur alle 4 Bilder neu, sofort bei größerer Bewegung
+    const moved = !this._lastSC || this._lastSC.distanceToSquared(camPos) > 9;
+    if ((this.shadowFrame++ % 4) && !moved) return;
+    const c = this.shadowCam, ts = 88 / 1024;
     this.uniforms.uSunDirW.value.copy(sd);
-    c.position.copy(camPos).addScaledVector(sd, 150); c.lookAt(camPos); c.updateMatrixWorld();
+    // Lichtkasten nur so lang wie nötig: von oberhalb der höchsten Blöcke bis knapp unter den Spieler
+    const sy = Math.max(sd.y, 0.2), lift = Math.min(160, (WY + 2 - camPos.y) / sy + 4);
+    c.near = 0.5; c.far = lift + 36 / sy;
+    if (c._far !== c.far) { c._far = c.far; c.updateProjectionMatrix(); }
+    c.position.copy(camPos).addScaledVector(sd, lift); c.lookAt(camPos); c.updateMatrixWorld();
     // auf Texel einrasten, damit Schattenkanten beim Laufen nicht flimmern
     const p = this._sp.copy(camPos).applyMatrix4(c.matrixWorldInverse);
     const dx = p.x - Math.round(p.x / ts) * ts, dy = p.y - Math.round(p.y / ts) * ts;

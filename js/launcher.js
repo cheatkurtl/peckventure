@@ -7,9 +7,9 @@ const Launcher = {
   cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 2.0.1 - Peckventure in 3D', '#ffd76a'],
-    ['Neu: Sonnenschatten unter Bäumen', '#f3e3c3'],
-    ['Neu: klareres Wasser, Schwimmen, Gamepad', '#f3e3c3'],
+    ['Version 2.0.2 - viel schneller', '#ffd76a'],
+    ['3x weniger Grafikspeicher, kein Ruckeln', '#f3e3c3'],
+    ['Grafikstufen, FPS-Anzeige (F3), Auto-Auflösung', '#f3e3c3'],
     ['· Bäume an der Wurzel fällen', '#a8937a'],
     ['· Klettern rund um den Stamm, Gleiten, Tauchen', '#a8937a'],
     ['· 4 Bosse mit zweiter Phase', '#a8937a'],
@@ -99,7 +99,7 @@ const Launcher = {
       Snd.play('craft'); this.starting = 1; saveOpts();
       setTimeout(() => { if (window.peckDesktop) window.peckDesktop.play(this.cfg); else location.href = this.cfg.mode === '2d' ? 'index.html' : 'peck3d.html'; }, 250);
     }
-    text('v2.0.1 · Windows & Linux', VW - 8, VH - 10, 'rgba(255,233,192,0.6)', 1, 2, false);
+    text('v2.0.2 · Windows & Linux', VW - 8, VH - 10, 'rgba(255,233,192,0.6)', 1, 2, false);
     if (mouse.x >= 0) ctx.drawImage(Main.cursor, Math.round(mouse.x), Math.round(mouse.y));
   },
   winBtn(x, label) {

@@ -188,6 +188,9 @@ export const Main = {
     cv.addEventListener('mousedown', () => { if (this.state === 'game' && !this.paused && !UI.blocking() && !this.locked()) this.lock(); });
     const loop = now => {
       const dtMs = Math.min(100, now - (this.last || now)); this.last = now;
+      if (this.state === 'game' && !this.paused && !document.hidden) R.autoScale(dtMs);
+      this.fpsT = (this.fpsT || 0) + dtMs; this.fpsN = (this.fpsN || 0) + 1;
+      if (this.fpsT >= 500) { this.fps = Math.round(this.fpsN * 1000 / this.fpsT); this.fpsT = 0; this.fpsN = 0; }
       this.acc += dtMs;
       let steps = 0;
       Pad.poll();
@@ -335,6 +338,7 @@ export const Main = {
     if (this.paused) return;
     if (G.winShown && !G.winAck) return;
     if ((kp.Tab || kp.KeyI) && !UI.shop) { if (UI.inv) { UI.closeInventory(P); this.lock(); } else { UI.inv = true; this.unlock(); } }
+    if (kp.F3) { opts.fps3 = !opts.fps3; saveOpts(); }
     if (kp.KeyM && !UI.shop) { UI.map = !UI.map; if (UI.map) this.unlock(); else if (!UI.blocking()) this.lock(); }
     if (kp.KeyE && !UI.inv && !UI.map) {
       if (UI.shop) { UI.shop = false; this.lock(); }
@@ -454,6 +458,7 @@ export const Main = {
     if (R.uniforms.uUnder.value) { ctx.fillStyle = 'rgba(20,60,120,0.25)'; ctx.fillRect(0, 0, VW, VH); }
     UI.drawHUD(P);
     this.drawAchPopups();
+    if (opts.fps3) text((this.fps || '--') + ' FPS' + (R.dynScale < 1 ? ' · ' + Math.round(R.dynScale * 100) + '%' : ''), 6, VH - 12, !this.fps || this.fps >= 50 ? '#9fdc7a' : this.fps >= 30 ? '#ffd76a' : '#ff7a6a', 1, 0);
     if (UI.shop && !UI.inv) { UI.drawShop(P); UI.drawTooltip(P); }
     if (UI.inv) { UI.drawInventory(P, hooks); UI.drawTooltip(P); }
     if (UI.map) UI.drawMap(P);
@@ -520,20 +525,25 @@ export const Main = {
     return UI.btn(x + w / 2 - 40, y + h - 22, 80, 15, 'Zurück') || kp.Escape;
   },
   drawOptions() {
-    const w = 260, h = 213, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    const w = 260, h = 264, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
     UI.panel(x, y, w, h, 'Optionen');
     let yy = y + 14;
     const row = (l) => { text(l, x + 12, yy, COL.ink, 1, 0); };
+    const PRE = [['Niedrig', { rd3: 64, res3: 0.75, bloom3: false, shadows3: false }], ['Mittel', { rd3: 96, res3: 1, bloom3: true, shadows3: false }], ['Hoch', { rd3: 160, res3: 1, bloom3: true, shadows3: true }]];
+    const cur = PRE.findIndex(([, o]) => Object.keys(o).every(k => (opts[k] === undefined ? { rd3: 96, res3: 1, bloom3: true, shadows3: false }[k] : opts[k]) === o[k]));
+    row('Grafikstufe'); if (UI.btn(x + 120, yy - 3, 120, 13, cur < 0 ? 'Eigene' : PRE[cur][0])) { Object.assign(opts, PRE[(cur + 1) % PRE.length][1]); R.dynScale = 1; R.applyOpts(); } yy += 17;
     row('Musik'); opts.music = UI.slider(x + 120, yy + 2, 120, opts.music, 'mu'); yy += 16;
     row('Effekte'); opts.sfx = UI.slider(x + 120, yy + 2, 120, opts.sfx, 'sf'); yy += 16;
     row('Mausempfindlichkeit'); opts.sens3 = 0.3 + UI.slider(x + 120, yy + 2, 120, ((opts.sens3 || 1) - 0.3) / 2.2, 'se') * 2.2; yy += 16;
     row('Sichtfeld ' + Math.round(opts.fov3 || 72)); const fv = 55 + UI.slider(x + 120, yy + 2, 120, ((opts.fov3 || 72) - 55) / 45, 'fv') * 45; if (Math.abs(fv - (opts.fov3 || 72)) > 0.5) { opts.fov3 = fv; R.camera.fov = fv; R.camera.updateProjectionMatrix(); } yy += 18;
     const rds = [64, 96, 128, 160, 192];
-    row('Sichtweite'); if (UI.btn(x + 120, yy - 3, 120, 13, (opts.rd3 || 112) + ' Blöcke')) { const i = rds.indexOf(opts.rd3 || 112); opts.rd3 = rds[(i + 1) % rds.length]; R.applyOpts(); } yy += 17;
+    row('Sichtweite'); if (UI.btn(x + 120, yy - 3, 120, 13, (opts.rd3 || 96) + ' Blöcke')) { const i = rds.indexOf(opts.rd3 || 96); opts.rd3 = rds[(i + 1) % rds.length]; R.applyOpts(); } yy += 17;
     const res = [0.6, 0.75, 1];
     row('Auflösung'); if (UI.btn(x + 120, yy - 3, 120, 13, Math.round((opts.res3 || 1) * 100) + ' %')) { const i = res.indexOf(opts.res3 || 1); opts.res3 = res[(i + 1) % res.length]; R.applyOpts(); } yy += 17;
     row('Leuchten (Bloom)'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.bloom3 === false ? 'Aus' : 'An')) { opts.bloom3 = opts.bloom3 === false; R.applyOpts(); } yy += 17;
-    row('Sonnenschatten'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.shadows3 === false ? 'Aus' : 'An')) opts.shadows3 = opts.shadows3 === false; yy += 17;
+    row('Sonnenschatten'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.shadows3 === true ? 'An' : 'Aus')) opts.shadows3 = opts.shadows3 !== true; yy += 17;
+    row('Auto-Auflösung'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.auto3 === false ? 'Aus' : 'An')) { opts.auto3 = opts.auto3 === false; R.dynScale = 1; R.applyScale(); } yy += 17;
+    row('FPS anzeigen (F3)'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.fps3 ? 'An' : 'Aus')) opts.fps3 = !opts.fps3; yy += 17;
     row('Bildschirmwackeln'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.shake === false ? 'Aus' : 'An')) opts.shake = opts.shake === false; yy += 17;
     row('Maus Y umkehren'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.invY3 ? 'An' : 'Aus')) opts.invY3 = !opts.invY3; yy += 17;
     Snd.applyVol && Snd.applyVol();
