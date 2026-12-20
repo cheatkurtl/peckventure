@@ -79,7 +79,7 @@ let latestRel = null;
 ipcMain.handle('update:check', async () => {
   const current = process.env.PECK_FAKE_VERSION || app.getVersion();
   try {
-    const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
     if (!r.ok) return { current, error: 'HTTP ' + r.status };
     latestRel = await r.json();
     const latest = String(latestRel.tag_name || '').replace(/^v/, '');

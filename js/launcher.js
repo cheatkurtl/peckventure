@@ -29,6 +29,8 @@ const Launcher = {
     Main.readInfo();
     if (window.peckDesktop) { try { Object.assign(this.cfg, await window.peckDesktop.getCfg()); } catch (e) {} }
     if (this.cfg.updates !== false) this.checkUpdate(); else this.upd = { state: 'off' };
+    // solange der Launcher offen ist, alle 10 Minuten erneut nachsehen
+    setInterval(() => { const st = this.upd && this.upd.state; if (this.cfg.updates !== false && (st === 'current' || st === 'offline')) this.checkUpdate(true); }, 10 * 60 * 1000);
     Snd.setTrack('menu');
     let last = performance.now(), acc = 0;
     const loop = now => {
@@ -115,12 +117,12 @@ const Launcher = {
   },
   // ---------- Update-Prüfung ----------
   upd: null, version: '',
-  async checkUpdate() {
+  async checkUpdate(quiet) {
     const D = window.peckDesktop;
     if (!D || !D.checkUpdate) return;
     try { this.version = await D.version(); } catch (e) {}
     if (this.upd && this.upd.state === 'checking') return;
-    this.upd = { state: 'checking' };
+    if (!quiet) this.upd = { state: 'checking' };
     if (!this.listening) {
       this.listening = true;
       if (D.onUpdateProgress) D.onUpdateProgress(p => { if (this.upd) this.upd.prog = p; });
@@ -128,9 +130,10 @@ const Launcher = {
     }
     const r = await D.checkUpdate();
     if (r.error) this.upd = { state: 'offline' };
-    else if (r.available) this.upd = { state: 'available', latest: r.latest, notes: r.notes };
-    if (r.available && r.auto) this.installUpdate(); // nur für automatische Tests
-    else this.upd = { state: 'current' };
+    else if (r.available) {
+      this.upd = { state: 'available', latest: r.latest, notes: r.notes };
+      if (r.auto) this.installUpdate(); // nur für automatische Tests
+    } else this.upd = { state: 'current' };
   },
   async installUpdate() {
     const D = window.peckDesktop;
@@ -145,8 +148,11 @@ const Launcher = {
     if (!u) return;
     if (u.state === 'off') { if (UI.btn(x + 30, y - 3, w - 60, 13, 'Jetzt nach Updates suchen')) this.checkUpdate(); return; }
     if (u.state === 'checking') { text('Suche nach Updates...', x + w / 2, y, '#a8937a', 1, 1); return; }
-    if (u.state === 'current') { text('Peckventure ist aktuell', x + w / 2, y, '#9ee07a', 1, 1); return; }
-    if (u.state === 'offline') { text('Update-Prüfung nicht möglich (offline?)', x + w / 2, y, '#7a6a58', 1, 1); return; }
+    if (u.state === 'current' || u.state === 'offline') {
+      text(u.state === 'current' ? 'Peckventure ist aktuell' : 'Update-Prüfung nicht möglich (offline?)', x + w / 2, y - 3, u.state === 'current' ? '#9ee07a' : '#7a6a58', 1, 1);
+      if (UI.btn(x + 50, y + 8, w - 100, 12, 'Nochmal suchen')) this.checkUpdate();
+      return;
+    }
     // Update-Hinweis als eigenes Feld
     const bh = 40, by = y - 4;
     const pulse = 0.5 + 0.5 * Math.sin(Main.menuT * 0.08);
