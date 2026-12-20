@@ -31,6 +31,8 @@ function start(p) {
       ws.id = nextId++; ws.ready = false; ws.name = 'Specht';
       ws.on('message', raw => {
         let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
+        // Suche im Netzwerk: kurz antworten, wer hier spielt
+        if (m.t === 'ping') { sendTo(ws, { t: 'pong', proto: PROTO, name: host ? host.name : '', open: !!host, players: clients.size, max: MAX_PLAYERS }); ws.close(); return; }
         if (m.t === 'hello') {
           if (m.proto !== PROTO) { sendTo(ws, { t: 'error', msg: 'Andere Spielversion - bitte beide auf die neueste Version aktualisieren.' }); ws.close(); return; }
           if (clients.size >= MAX_PLAYERS) { sendTo(ws, { t: 'error', msg: 'Die Welt ist voll (' + MAX_PLAYERS + ' Spieler).' }); ws.close(); return; }

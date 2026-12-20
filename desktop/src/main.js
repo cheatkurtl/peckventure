@@ -118,6 +118,7 @@ ipcMain.handle('mp:host', async (e, port) => {
   catch (err) { return { ok: false, error: err.code === 'EADDRINUSE' ? 'Port ' + (port || 24680) + ' ist schon belegt.' : err.message }; }
 });
 ipcMain.handle('mp:stop', () => { MP.stop(); return true; });
+ipcMain.handle('mp:ips', () => MP.lanIPs());
 
 // Selbsttest: 3D-Spiel unsichtbar laden, Zustand ausgeben, beenden (für Build-Prüfung)
 function selfTest() {

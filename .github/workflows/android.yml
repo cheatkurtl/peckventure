@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release-Tag, an den die APK gehängt wird (z. B. v2.1.1)'
+        description: 'Release-Tag (z. B. v2.2.0) oder Branch (main = nur Test-Build)'
         required: true
 
 permissions:
@@ -75,7 +75,14 @@ jobs:
           fi
           "$BT/apksigner" verify "Peckventure-${TAG#v}.apk"
 
+      - name: Als Build-Ergebnis ablegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: Peckventure-*.apk
+
       - name: An das Release hängen
+        if: startsWith(env.TAG, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "Peckventure-${TAG#v}.apk" --clobber

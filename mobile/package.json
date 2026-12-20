@@ -1,17 +1,20 @@
 {
   "name": "peckventure-android",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
   "description": "Peckventure 3D als Android-App (Capacitor)",
   "scripts": {
     "prepare-www": "node scripts/prepare-www.js",
-    "patch-android": "node scripts/patch-android.js"
+    "patch-android": "node scripts/patch-android.js",
+    "test-server": "node test/server-test.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.0",
     "@capacitor/core": "^7.4.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.4.0"
+    "@capacitor/cli": "^7.4.0",
+    "esbuild": "^0.28.2",
+    "ws": "^8.23.4"
   }
 }

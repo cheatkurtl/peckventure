@@ -14,7 +14,7 @@ import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, p
 import { trySummon, BOSS_INFO } from './bosses.js';
 import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
 import { Menu3D } from './menu.js';
-import { MP, MP_PORT } from './mp.js';
+import { MP, MP_PORT, LanScan } from './mp.js';
 
 // ---------- Texteingabe (Name, Adresse, Chat) ----------
 const TextIn = {
@@ -48,6 +48,23 @@ addEventListener('keydown', e => {
 
 const VERSION = '2.1.1';
 const DESKTOP = !!window.peckDesktop;
+// Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
+const HostNet = {
+  can() { return !!((DESKTOP && window.peckDesktop.mpHost) || window.PeckNet); },
+  async host(port) {
+    if (DESKTOP) return window.peckDesktop.mpHost(port);
+    try { const r = await window.PeckNet.start({ port }); return { ok: true, port: r.port, ips: r.ips || [] }; }
+    catch (e) { return { ok: false, error: e.message || String(e) }; }
+  },
+  stop() { try { if (DESKTOP) window.peckDesktop.mpStop(); else if (window.PeckNet) window.PeckNet.stop(); } catch (e) {} },
+  async ips() {
+    try {
+      if (DESKTOP && window.peckDesktop.lanIPs) return await window.peckDesktop.lanIPs();
+      if (window.PeckNet) return (await window.PeckNet.info()).ips || [];
+    } catch (e) {}
+    return [];
+  },
+};
 
 // ---------- IndexedDB ----------
 const DB = {
@@ -444,21 +461,22 @@ export const Main = {
   },
   // ---------- Mehrspieler ----------
   async openToFriends() {
-    if (!DESKTOP || !window.peckDesktop.mpHost) { toast('Hosten geht nur in der Desktop-App.', '#ff9c7a'); return; }
-    const r = await window.peckDesktop.mpHost(MP_PORT);
+    if (!HostNet.can()) { toast('Welt öffnen geht in der PC- und der Handy-App.', '#ff9c7a'); return; }
+    const r = await HostNet.host(MP_PORT);
     if (!r.ok) { toast('Server-Fehler: ' + r.error, '#ff6a5a'); return; }
-    try { await MP.connect('ws://127.0.0.1:' + r.port, TextIn.val.name || 'Host', true); }
-    catch (e) { toast('Server-Fehler: ' + e.message, '#ff6a5a'); window.peckDesktop.mpStop(); return; }
+    try { await MP.connect('ws://127.0.0.1:' + r.port, (TextIn.val.name || opts.mpName || '').trim() || 'Host', true); }
+    catch (e) { toast('Server-Fehler: ' + e.message, '#ff6a5a'); HostNet.stop(); return; }
     MP.ips = r.ips; MP.port = r.port;
     MP.say(null, 'Welt geöffnet! Freunde verbinden sich mit: ' + (r.ips[0] || 'deiner IP') + (r.port !== MP_PORT ? ':' + r.port : ''), '#9ee07a');
     toast('Welt ist offen für Freunde im Netzwerk.', '#9ee07a');
     Snd.play('lvl');
   },
-  async joinGame() {
-    let addr = (TextIn.val.addr || '').trim().replace(/^wss?:\/\//, '');
+  async joinGame(direct) {
+    LanScan.stop();
+    let addr = (direct || TextIn.val.addr || '').trim().replace(/^wss?:\/\//, '');
     const name = (TextIn.val.name || '').trim() || 'Specht';
     if (!addr) { this.mpErr = 'Bitte die Adresse des Hosts eingeben.'; return; }
-    opts.mpName = name; opts.mpAddr = addr; saveOpts();
+    opts.mpName = name; if (!direct) opts.mpAddr = addr; saveOpts();
     if (!/:\d+$/.test(addr)) addr += ':' + MP_PORT;
     this.mpErr = null;
     this.state = 'loading'; this.loadPhase = 'wait'; this.genMsg = 'Verbinde mit ' + addr; this.genP = 0.05;
@@ -477,21 +495,43 @@ export const Main = {
     }, 30);
   },
   leaveMP() {
-    if (MP.isHost && DESKTOP && window.peckDesktop.mpStop) window.peckDesktop.mpStop();
+    if (MP.isHost) HostNet.stop();
     MP.close();
   },
+  startScan() { this.scanStarted = true; HostNet.ips().then(ips => LanScan.start(ips)); },
   drawMPMenu() {
-    const w = 270, h = 160, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2 + 20);
+    if (!this.scanStarted) this.startScan();
+    const w = 300, h = Math.min(VH - 30, 232), x = Math.round(VW / 2 - w / 2), y = Math.round(Math.max(24, VH / 2 - h / 2 + 12));
     UI.panel(x, y, w, h, 'Mehrspieler');
     text('Dein Name', x + 12, y + 14, COL.dim, 1, 0);
     TextIn.draw(x + 90, y + 10, w - 102, 'name', 'Specht');
-    text('Adresse', x + 12, y + 34, COL.dim, 1, 0);
-    TextIn.draw(x + 90, y + 30, w - 102, 'addr', 'z. B. 192.168.0.20');
-    if (UI.btn(x + 90, y + 50, w - 102, 16, 'Beitreten') || TextIn.enter === 'addr') { TextIn.enter = null; TextIn.field = null; this.joinGame(); }
-    if (this.mpErr) wrapText(this.mpErr, w - 24).slice(0, 2).forEach((l, i) => text(l, x + w / 2, y + 72 + i * 9, '#ff8a7a', 1, 1));
-    const hint = DESKTOP ? 'Selbst hosten: Welt starten, Esc drücken und "Für Freunde öffnen" wählen. Alle müssen im selben Netzwerk sein (oder Port ' + MP_PORT + ' freigeben).' : 'Hosten geht nur in der Desktop-App. Beitreten klappt, wenn der Host im selben Netzwerk ist.';
-    wrapText(hint, w - 24).slice(0, 4).forEach((l, i) => text(l, x + 12, y + 96 + i * 9, COL.dim, 1, 0));
-    if (UI.btn(x + w / 2 - 50, y + h - 20, 100, 14, 'Zurück') || TextIn.esc) { TextIn.esc = null; TextIn.field = null; this.screen = 'main'; return true; }
+    // gefundene Welten
+    let yy = y + 32;
+    text('Offene Welten im WLAN', x + 12, yy, COL.gold, 1, 0);
+    if (LanScan.busy) text('suche... ' + Math.round(LanScan.progress * 100) + '%', x + w - 12, yy, COL.dim, 1, 2);
+    else if (UI.btn(x + w - 80, yy - 3, 68, 13, 'Neu suchen')) this.startScan();
+    yy += 12;
+    const listTop = yy, found = LanScan.found.slice(0, 4);
+    if (!found.length) {
+      const msg = LanScan.busy ? 'Noch nichts gefunden - die Suche läuft.' : 'Keine offene Welt gefunden. Der Host muss im selben WLAN sein und seine Welt geöffnet haben.';
+      wrapText(msg, w - 24).slice(0, 2).forEach((l, i) => text(l, x + 12, yy + 3 + i * 9, COL.dim, 1, 0));
+    } else {
+      for (const f of found) {
+        const label = (f.name || 'Specht') + 's Welt  ·  ' + f.players + '/' + f.max + ' Spieler' + (f.local ? '  ·  dieses Gerät' : '');
+        if (UI.btn(x + 12, yy, w - 24, 15, label)) this.joinGame(f.local ? '127.0.0.1' : f.host);
+        yy += 18;
+      }
+    }
+    yy = listTop + Math.max(2, found.length) * 18 + 4;
+    // Adresse von Hand
+    text('Oder Adresse', x + 12, yy + 4, COL.dim, 1, 0);
+    TextIn.draw(x + 90, yy, w - 160, 'addr', 'z. B. 192.168.0.20');
+    if (UI.btn(x + w - 64, yy, 52, 13, 'Beitreten') || TextIn.enter === 'addr') { TextIn.enter = null; TextIn.field = null; this.joinGame(); }
+    yy += 18;
+    if (this.mpErr) { wrapText(this.mpErr, w - 24).slice(0, 2).forEach((l, i) => text(l, x + w / 2, yy + i * 9, '#ff8a7a', 1, 1)); yy += 20; }
+    const hint = HostNet.can() ? 'Selbst eine Welt öffnen: Welt starten, Pause und "Für Freunde öffnen" wählen. PC und Handy können zusammen spielen.' : 'Selbst hosten geht in der PC- und der Handy-App. Hier kannst du beitreten.';
+    wrapText(hint, w - 24).slice(0, 3).forEach((l, i) => { if (yy + i * 9 < y + h - 26) text(l, x + 12, yy + i * 9, COL.dim, 1, 0); });
+    if (UI.btn(x + w / 2 - 50, y + h - 20, 100, 14, 'Zurück') || TextIn.esc) { TextIn.esc = null; TextIn.field = null; LanScan.stop(); this.scanStarted = false; this.screen = 'main'; return true; }
     return false;
   },
   drawChat() {
@@ -756,7 +796,7 @@ export const Main = {
     const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }]];
     if (MP.on && !MP.isHost) items.push(['Welt verlassen', () => this.toMenu()]);
     else {
-      if (DESKTOP && !MP.on) items.push(['Für Freunde öffnen', () => { this.openToFriends(); this.paused = false; this.lock(); }]);
+      if (HostNet.can() && !MP.on) items.push(['Für Freunde öffnen', () => { this.openToFriends(); this.paused = false; this.lock(); }]);
       items.push(['Speichern', () => this.save()], ['Speichern & Menü', async () => { await this.save(); this.toMenu(); }]);
     }
     if (DESKTOP) items.push(['Spiel beenden', async () => { await this.save(true); window.peckDesktop.quit(); }]);
@@ -874,7 +914,7 @@ export const Main = {
     const signs = [];
     if (this.hasSave) signs.push(['Weiterspielen', 'Tag ' + this.info.day + ' · Bosse ' + this.info.bosses + '/4', () => this.continueGame()]);
     signs.push(['Neue Welt', null, () => { if (this.hasSave) this.screen = 'confirm'; else this.newWorld(); }]);
-    signs.push(['Mehrspieler', null, () => { this.screen = 'mp'; this.mpErr = null; }]);
+    signs.push(['Mehrspieler', null, () => { this.screen = 'mp'; this.mpErr = null; this.scanStarted = false; }]);
     signs.push(['Steuerung', null, () => { this.screen = 'controls'; }]);
     signs.push(['Optionen', null, () => { this.screen = 'options'; }]);
     signs.push(['Erfolge', Ach.count() + '/' + ACH3.length, () => { this.screen = 'ach'; }]);

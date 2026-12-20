@@ -21,4 +21,9 @@ const gr = path.join(A, 'build.gradle');
 let g = fs.readFileSync(gr, 'utf8');
 g = g.replace(/versionCode \d+/, 'versionCode ' + code).replace(/versionName "[^"]*"/, 'versionName "' + ver + '"');
 fs.writeFileSync(gr, g);
+// eigene Java-Klassen (Server + Plugin) ins Projekt kopieren
+const JAVA = path.join(A, 'src', 'main', 'java', 'de', 'peckventure', 'game');
+fs.mkdirSync(JAVA, { recursive: true });
+for (const f of fs.readdirSync(path.join(__dirname, '..', 'native'))) fs.copyFileSync(path.join(__dirname, '..', 'native', f), path.join(JAVA, f));
+
 console.log('Android-Projekt angepasst: ' + ver + ' (' + code + ')');

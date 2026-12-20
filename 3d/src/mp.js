@@ -162,3 +162,55 @@ export const MP = {
     }
   },
 };
+
+// ---------- Offene Welten im Netzwerk suchen ----------
+// Fragt jede Adresse im eigenen Subnetz kurz an (Port 24680) und meldet Hosts, die antworten.
+function probe(host, port, ms) {
+  return new Promise(res => {
+    let ws = null, done = false;
+    const fin = v => { if (done) return; done = true; clearTimeout(t); if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; try { ws.close(); } catch (e) {} } res(v); };
+    const t = setTimeout(() => fin(null), ms);
+    try { ws = new WebSocket('ws://' + host + ':' + port); } catch (e) { fin(null); return; }
+    ws.onopen = () => { try { ws.send(JSON.stringify({ t: 'ping' })); } catch (e) { fin(null); } };
+    ws.onmessage = ev => { let m = null; try { m = JSON.parse(ev.data); } catch (e) {} fin(m && m.t === 'pong' ? { host, name: m.name || '', players: m.players || 0, max: m.max || 8, open: !!m.open, proto: m.proto } : null); };
+    ws.onerror = ws.onclose = () => fin(null);
+  });
+}
+export function subnetsFrom(ips) {
+  const nets = [];
+  for (const ip of ips || []) { const m = /^(\d+\.\d+\.\d+)\.\d+$/.exec(ip); if (m && m[1] !== '127.0.0' && !nets.includes(m[1])) nets.push(m[1]); }
+  return nets;
+}
+export const LanScan = {
+  busy: false, found: [], progress: 0, run: 0,
+  async start(ips, port = MP_PORT) {
+    const run = ++this.run;
+    this.busy = true; this.found = []; this.progress = 0;
+    let nets = subnetsFrom(ips);
+    // eigene IP unbekannt (Browser): die üblichen Heimnetze probieren
+    if (!nets.length) nets = ['192.168.178', '192.168.0', '192.168.1', '192.168.2'];
+    nets = nets.slice(0, 4);
+    const own = new Set(ips || []);
+    const list = [];
+    for (const n of nets) for (let i = 1; i < 255; i++) list.push(n + '.' + i);
+    // eigener Rechner zuerst (Host auf demselben Gerät)
+    list.unshift('127.0.0.1');
+    let next = 0, finished = 0;
+    const worker = async () => {
+      while (next < list.length && run === this.run) {
+        const h = list[next++];
+        const r = await probe(h, port, h === '127.0.0.1' ? 800 : 1600);
+        finished++; this.progress = finished / list.length;
+        if (r && run === this.run && r.open) {
+          // dieselbe Welt nicht doppelt zeigen (127.0.0.1 und die eigene LAN-IP)
+          if (own.has(h) && this.found.some(f => f.host === '127.0.0.1')) continue;
+          if (h === '127.0.0.1') r.local = true;
+          this.found.push(r);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 48 }, worker));
+    if (run === this.run) { this.busy = false; this.progress = 1; }
+  },
+  stop() { this.run++; this.busy = false; },
+};
