@@ -78,6 +78,7 @@ export const MP = {
       case 'chat': { const p = this.peers.get(m.from); this.say(p ? p.name : '?', m.msg); Snd.play('ui'); break; }
       case 'time': if (!this.isHost) { G.time = m.time; G.day = m.day; if (this.handlers.weather) this.handlers.weather(m.rain); } break;
       case 'peck': { const p = this.peers.get(m.from); if (p) p.peckT = 6; break; }
+      case 'chest': { if (typeof m.k !== 'string') break; if (Array.isArray(m.inv)) World.chests[m.k] = m.inv; else delete World.chests[m.k]; break; }
     }
   },
   peer(id, name) {

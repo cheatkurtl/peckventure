@@ -7,9 +7,9 @@ const Launcher = {
   cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 2.4 - Texturpakete & Shader', '#ffd76a'],
-    ['25 Texturpakete, 25 Shader, eigene Pakete laden', '#f3e3c3'],
-    ['2.4.1: Updates direkt im Launcher', '#f3e3c3'],
+    ['Version 2.5 - Truhen & Baublöcke', '#ffd76a'],
+    ['Truhen, Glas, Ziegel, Laternen und mehr', '#f3e3c3'],
+    ['2.4: 25 Texturpakete & 25 Shader', '#f3e3c3'],
     ['2.3: Kreativmodus, Befehle, F1/F2/F3/F5', '#f3e3c3'],
     ['· Bäume an der Wurzel fällen', '#a8937a'],
     ['· Klettern rund um den Stamm, Gleiten, Tauchen', '#a8937a'],

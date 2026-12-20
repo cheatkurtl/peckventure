@@ -312,6 +312,73 @@ for (let s = 0; s < 4; s++) make16('crack' + s, t => {
   for (let i = 0; i < 2 + s * 3; i++) { let x = Math.floor(r2() * 16), y = Math.floor(r2() * 16); for (let k = 0; k < 3 + s * 2; k++) { t.set(x, y, [10, 6, 4], 0.75); x += Math.floor(r2() * 3) - 1; y += Math.floor(r2() * 3) - 1; } }
 });
 
+// ---------- Baublöcke (2.5) ----------
+// Mauerwerk: Steine im Verband mit Fugen, jeder Stein leicht anders getönt
+function masonry(t, bw, bh, base, light, dark, mortar, rough) {
+  t.each((x, y) => {
+    const row = Math.floor(y / bh), off = (row % 2) * (bw >> 1), bx = Math.floor((x + off) / bw);
+    const lx = (x + off) % bw, ly = y % bh;
+    if (lx === bw - 1 || ly === bh - 1) return mul(mortar, rr(0.9, 1.06));
+    const tone = 0.9 + (((bx * 73 + row * 151) % 7) / 7) * 0.2;
+    let c = mix(dark, light, smooth(0.25, 0.8, fbm(N2, x, y, 4)) * rough + (1 - rough) * 0.5);
+    c = mul(c, tone * rr(0.95, 1.05));
+    if (lx === 0 || ly === 0) c = mul(c, 1.12);
+    else if (lx === bw - 2 || ly === bh - 2) c = mul(c, 0.86);
+    return c;
+  });
+}
+make('brick', t => masonry(t, 16, 8, rgb('#a2482e'), rgb('#c46848'), rgb('#7e3422'), rgb('#cdbfa8'), 0.7));
+make('stonebrick', t => masonry(t, 16, 16, P.stone, P.stoneL, P.stoneD, rgb('#4a4a52'), 0.8));
+make('mossbrick', t => {
+  t.d.set(T3.stonebrick.d);
+  t.each((x, y) => { const n = fbm(N3, x, y, 4); if (n > 0.55) return mul(mix(rgb('#3f6a2a'), rgb('#6a9a3a'), R()), 0.8 + n * 0.4); });
+});
+make('smoothstone', t => {
+  t.each((x, y) => mul(mix(P.stoneD, P.stoneL, 0.45 + fbm(N1, x, y, 2) * 0.25), rr(0.97, 1.03)));
+  for (let i = 0; i < TSZ; i++) { t.shade(i, 0, 1.15); t.shade(0, i, 1.15); t.shade(i, M, 0.8); t.shade(M, i, 0.8); }
+});
+make('sandstone_top', t => { t.each((x, y) => mul(mix(rgb('#c8b478'), rgb('#e4d49a'), fbm(N2, x, y, 4)), rr(0.96, 1.04))); for (let i = 0; i < TSZ; i++) { t.shade(i, 0, 1.1); t.shade(i, M, 0.85); t.shade(0, i, 1.1); t.shade(M, i, 0.85); } });
+make('sandstone', t => {
+  t.each((x, y) => { const band = Math.floor(y / 6); return mul(mix(rgb('#bfa66a'), rgb('#e0cc90'), fbm(N2, x, y, 6, 2)), (band % 2 ? 0.94 : 1.03) * rr(0.97, 1.03)); });
+  for (let x = 0; x < TSZ; x++) { t.shade(x, 0, 1.12); t.shade(x, M, 0.8); }
+});
+const stained = (name, dark, light) => make(name, t => {
+  t.d.set(T3.plank.d);
+  for (let k = 0; k < TSZ * TSZ; k++) { const l = (t.d[k * 4] * 0.3 + t.d[k * 4 + 1] * 0.59 + t.d[k * 4 + 2] * 0.11) / 200; const c = mix(dark, light, Math.min(1, l)); t.d[k * 4] = c[0]; t.d[k * 4 + 1] = c[1]; t.d[k * 4 + 2] = c[2]; }
+});
+stained('darkplank', rgb('#2a1a10'), rgb('#6a4628'));
+stained('lightplank', rgb('#a08a60'), rgb('#f0e2bc'));
+make('glass', t => {
+  const tint = rgb('#cfeaf4');
+  t.each(() => [tint[0], tint[1], tint[2], 0]);
+  for (let i = 0; i < TSZ; i++) for (const [x, y] of [[i, 0], [i, M], [0, i], [M, i]]) t.set(x, y, mul(rgb('#d8eef6'), rr(0.85, 1)), 1);
+  for (let i = 1; i < TSZ - 1; i++) for (const [x, y] of [[i, 1], [1, i]]) t.set(x, y, rgb('#9ab8c4'), 1);
+  // Lichtreflexe
+  for (let k = 0; k < 6; k++) { t.set(5 + k, 9 - k, rgb('#ffffff'), 1); t.set(6 + k, 9 - k, rgb('#eaf8ff'), 1); }
+  for (let k = 0; k < 3; k++) t.set(9 + k, 14 - k, rgb('#ffffff'), 1);
+});
+make('lantern', t => {
+  const iron = rgb('#2e2c30'), ironL = rgb('#5a5660');
+  t.each((x, y) => {
+    const fx = Math.min(x, M - x), fy = Math.min(y, M - y);
+    if (fx < 3 || fy < 3) return mul(fx < 1 || fy < 1 ? iron : ironL, rr(0.9, 1.1));
+    if (x === 15 || x === 16 || y === 15 || y === 16) return mul(iron, rr(0.9, 1.1));
+    const d = Math.hypot(x - 15.5, y - 15.5) / 14;
+    return mul(mix(rgb('#fff2b0'), rgb('#f0a030'), d), rr(0.95, 1.05));
+  });
+});
+make('chest_top', t => {
+  t.d.set(T3.plank.d);
+  for (let i = 0; i < TSZ; i++) for (const [x, y] of [[i, 0], [i, 1], [i, M], [i, M - 1], [0, i], [1, i], [M, i], [M - 1, i]]) t.set(x, y, mul(rgb('#4a2e18'), rr(0.9, 1.1)));
+});
+make('chest_side', t => {
+  t.d.set(T3.plank.d);
+  for (let i = 0; i < TSZ; i++) for (const [x, y] of [[i, 0], [i, 1], [i, M], [i, M - 1], [0, i], [1, i], [M, i], [M - 1, i], [i, 11], [i, 12]]) t.set(x, y, mul(rgb('#4a2e18'), rr(0.9, 1.1)));
+  // Schloss
+  for (let y = 9; y < 17; y++) for (let x = 13; x < 19; x++) t.set(x, y, mul(y < 10 || x === 13 ? rgb('#f0d070') : rgb('#c89a30'), rr(0.95, 1.05)));
+  t.set(15, 13, rgb('#3a2410')); t.set(16, 13, rgb('#3a2410')); t.set(15, 14, rgb('#3a2410'));
+});
+
 export const TEX_NAMES = Object.keys(T3);
 // Originale für Texturpakete aufheben
 export const TEX_BASE = {};

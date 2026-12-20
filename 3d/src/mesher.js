@@ -72,7 +72,7 @@ export function buildSection(cx, cy, cz) {
         }
         continue;
       }
-      const isWater = rt === 5, isLeaf = rt === 2, isPlat = rt === 6;
+      const isWater = rt === 5, isGlass = rt === 7, isLeaf = rt === 2 || isGlass, isPlat = rt === 6;
       const target = isWater ? wat : isLeaf ? cut : op;
       for (let d = 0; d < 6; d++) {
         const D = DIRS[d];
@@ -121,7 +121,7 @@ export function buildSection(cx, cy, cz) {
           L[k] = [layer, sk / cnt / 15, bl / cnt / 15, isWater ? 1 : AO[ao]];
           if (k === 0 || k === 2) aoSum02 += ao; else aoSum13 += ao;
         }
-        const flags = (isLeaf ? 4 : 0) + (GLOW[id] ? 2 : 0);
+        const flags = (isLeaf && !isGlass ? 4 : 0) + (GLOW[id] ? 2 : 0);
         target.quad(v, uv, L, [SHADE[d], flags], aoSum02 < aoSum13);
       }
     }

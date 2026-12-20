@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import './blocks.js';
 import { World, WX, WZ, WY, SEA, BIOMES } from './world.js';
-import { RT, WATER, OPAQ } from './blocks.js';
+import { RT, WATER, OPAQ, CHEST } from './blocks.js';
 import { R } from './render.js';
 import { texCanvas, TEX_NAMES } from './textures.js';
 import { G, addItem, countItem, toast, titleCard, floatText, Parts, stat, statMax } from './state.js';
@@ -51,7 +51,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.4.1';
+const VERSION = '2.5.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -301,6 +301,12 @@ const hooks = {
   drumShock,
   rebuildModel() { attachModel(G.P); },
   sleep(tg) { Main.sleep(tg); },
+  openChest(tg) {
+    const k = World.chestKey(tg.x, tg.y, tg.z);
+    if (!World.chests[k]) World.chests[k] = new Array(27).fill(null);
+    UI.chest = { k, x: tg.x, y: tg.y, z: tg.z }; UI.inv = true; Main.unlock(); Snd.play('ui');
+  },
+  chestChanged(k) { if (MP.on) MP.send({ t: 'chest', k, inv: World.chests[k] || null }); },
   useItem(P, slot, it) {
     if (it.heal) {
       if (P.hp >= P.maxhp) { toast('Du bist satt.', '#c9e88a'); return; }
@@ -322,7 +328,7 @@ function mpSetup() {
   MP.handlers.timeMsg = () => ({ t: 'time', time: G.time, day: G.day, rain: Weather.target });
   MP.handlers.weather = r => { Weather.target = r || 0; };
   MP.handlers.needWorld = m => {
-    MP.send({ t: 'world', to: m.id, world: World.serialize(), meta: { seed: World.seed, spawn: World.spawn, rooms: World.rooms }, time: G.time, day: G.day, rain: Weather.target });
+    MP.send({ t: 'world', to: m.id, world: World.serialize(), meta: World.metaOut(), time: G.time, day: G.day, rain: Weather.target });
     toast(m.name + ' kommt dazu...', '#9ee07a');
   };
   MP.handlers.world = m => Main.receiveWorld(m);
@@ -495,7 +501,7 @@ export const Main = {
     const owner = (TextIn.val.name || opts.mpName || '').trim() || 'Specht';
     const r = await window.peckDesktop.serverCreate({
       name: ps.name, owner, player: ps.fromSave ? this.playerData() : null,
-      world: World.serialize(), meta: { seed: World.seed, spawn: World.spawn, rooms: World.rooms }, time: G.time, day: G.day,
+      world: World.serialize(), meta: World.metaOut(), time: G.time, day: G.day,
     });
     if (!r.ok) { toast('Server-Fehler: ' + r.error, '#ff6a5a'); return; }
     this.srv = r;
@@ -654,7 +660,7 @@ export const Main = {
     const P = G.P;
     if (!P || P.dead) return;
     const data = {
-      v: 1, world: World.serialize(), meta: { seed: World.seed, spawn: World.spawn, rooms: World.rooms },
+      v: 1, world: World.serialize(), meta: World.metaOut(),
       time: G.time, day: G.day, mode: G.mode, cheats: !!G.cheats, bosses: G.bosses, won: G.won, winAck: G.winAck, playTime: G.playTime, kills: G.kills, stats: G.stats, quest: G.quest,
       P: { x: P.x, y: P.y, z: P.z, hp: Math.max(1, P.hp), maxhp: P.maxhp, inv: P.inv, beak: P.beak, armor: P.armor, wings: P.wings, spawn: P.spawn, sel: P.sel, yaw: P.yaw },
     };
@@ -740,6 +746,8 @@ export const Main = {
       else if (NPC.near(P)) { UI.shop = true; this.unlock(); Snd.play('bird'); NPC.k.say = G.stats.traded ? 'Wieder da? Schau, was ich habe!' : 'Ein Specht! Lass uns handeln.'; NPC.k.sayT = 180; }
     }
     if (UI.shop && !NPC.near(P)) { UI.shop = false; this.lock(); }
+    // Truhe schließen, wenn sie weg ist oder man sich entfernt
+    if (UI.chest && (World.get(UI.chest.x, UI.chest.y, UI.chest.z) !== CHEST || Math.hypot(UI.chest.x + 0.5 - P.x, UI.chest.y + 0.5 - P.y, UI.chest.z + 0.5 - P.z) > 7)) { UI.closeInventory(P); if (!UI.blocking()) this.lock(); }
     hooks.invOpen = UI.inv;
     // Schlafen
     if (G.sleepT > 0) {

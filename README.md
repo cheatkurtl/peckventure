@@ -80,6 +80,25 @@ Im Kreativmodus bist du unverwundbar, kannst fliegen, baust Blöcke sofort ab, B
 
 Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Auf einem Dauerserver steuert der Server Zeit, Wetter und Gegner.
 
+## Bauen und Truhen (3D)
+
+An der Werkbank (Tab) gibt es Baublöcke:
+
+| Block | Rezept |
+|---|---|
+| Truhe | 8 Bretter |
+| Glas (4) | 4 Sand, 1 Fackel |
+| Ziegel (4) | 4 Lehm, 1 Fackel |
+| Steinziegel (4) | 4 Stein |
+| Moosziegel (2) | 2 Steinziegel, 2 Laub |
+| Glatter Stein (4) | 4 Stein, 1 Sand |
+| Sandstein (2) | 4 Sand |
+| Laterne (2) | 1 Eisen, 1 Glas, 1 Fackel |
+| Dunkle Bretter (4) | 4 Bretter, 1 Schlamm |
+| Helle Bretter (4) | 4 Bretter, 1 Sand |
+
+**Truhen** öffnest du mit Rechtsklick. Sie haben 27 Fächer. Shift-Klick verschiebt einen Stapel zwischen Rucksack und Truhe. *Alles einlagern* lässt die Schnellleiste (1–0) liegen. Wird eine Truhe abgebaut, fällt ihr Inhalt heraus. Im Mehrspieler sehen alle denselben Inhalt; der Dauerserver speichert ihn mit. Mit Shift + Rechtsklick setzt du einen Block an eine Truhe, statt sie zu öffnen.
+
 ## Texturpakete und Shader (3D)
 
 Im Hauptmenü und im Pausenmenü unter **Texturen & Shader**. Ein Klick wendet ein Paket sofort an, auch mitten im Spiel.

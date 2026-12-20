@@ -5,7 +5,7 @@
    TRUNK, ROTWOOD, BIRCH, AIR, LEAVES, TALLGRASS, LOOTNEST, SLEEPNEST, PLATFORM, TORCH, HEARTROOT */
 import * as THREE from 'three';
 import { World, WY } from './world.js';
-import { SOLID, CLIMB, RT, WATER, PINE, OPAQ } from './blocks.js';
+import { SOLID, CLIMB, RT, WATER, PINE, OPAQ, CHEST } from './blocks.js';
 import { moveEntity, freeAt, boxHits, inWater, headInWater } from './physics.js';
 import { G, addItem, removeItem, countItem, toast, floatText, shake, stat, Parts, titleCard } from './state.js';
 import { buildWoodpecker } from './models.js';
@@ -233,6 +233,7 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
   const slot = P.inv[P.sel], it = slot && IT[slot.id];
   if (!uiBlock && mouse.rp) {
     if (tg && tg.kind === 'block' && tg.id === SLEEPNEST) hooks.sleep(tg);
+    else if (tg && tg.kind === 'block' && tg.id === CHEST && !(keys.ShiftLeft || keys.ShiftRight) && hooks.openChest) hooks.openChest(tg);
     else if (tg && tg.kind === 'block' && tg.id === LOOTNEST) { breakBlock(P, tg.x, tg.y, tg.z, hooks); }
     else if (it && it.tile != null && tg && tg.kind === 'block') {
       const px = tg.x + tg.face[0], py = tg.y + tg.face[1], pz = tg.z + tg.face[2];
@@ -310,6 +311,13 @@ export function breakBlock(P, x, y, z, hooks, silent) {
   if (!silent) {
     Snd.play(RT[id] === 2 ? 'leaves' : 'break');
     Parts.burst(x + 0.5, y + 0.5, z + 0.5, t.map || '#8a7a6a', 14, 3.5);
+  }
+  if (id === CHEST) {
+    // Inhalt fällt heraus
+    const k = World.chestKey(x, y, z), inv = World.chests[k];
+    if (inv) for (const s of inv) if (s) hooks.spawnDrop(s.id, s.n, x + 0.5, y + 0.5, z + 0.5);
+    delete World.chests[k];
+    if (hooks.chestChanged) hooks.chestChanged(k);
   }
   if (t.drop === 'LOOT') hooks.lootNest(x, y, z);
   else if (t.drop) hooks.spawnDrop(t.drop, 1, x + 0.5, y + 0.5, z + 0.5);

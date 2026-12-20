@@ -22,8 +22,44 @@ IT.blume = { id: 'blume', n: 'Blume', tile: FLOWER, d: 'Hübsch. Lässt sich pfl
 IT.pilz = { id: 'pilz', n: 'Waldpilz', heal: 6, d: 'Essbar. Heilt 6 Leben.' };
 IT.kies = { id: 'kies', n: 'Kies', tile: GRAVEL };
 
-export const NB = 37;
-// Render-Arten: 0 Luft, 1 Würfel, 2 Laub (Alpha, nicht gegeneinander gekappt), 3 Kreuz (Pflanzen), 4 Fackel, 5 Wasser, 6 Flach (Plattform)
+// ---------- Baublöcke (2.5) ----------
+export const GLASS = 37, BRICK = 38, STONEBRICK = 39, MOSSBRICK = 40, LANTERN = 41, CHEST = 42, DARKPLANK = 43, LIGHTPLANK = 44, SANDSTONE = 45, SMOOTHSTONE = 46;
+defT(GLASS, { n: 'Glas', solid: true, hard: 0.8, drop: 'glas', map: '#bfe0ee' });
+defT(BRICK, { n: 'Ziegel', solid: true, hard: 5, drop: 'ziegel', map: '#a2482e' });
+defT(STONEBRICK, { n: 'Steinziegel', solid: true, hard: 5, drop: 'steinziegel', map: '#7a7c84' });
+defT(MOSSBRICK, { n: 'Moosziegel', solid: true, hard: 5, drop: 'moosziegel', map: '#5e7a52' });
+defT(LANTERN, { n: 'Laterne', solid: true, hard: 1.5, drop: 'laterne', map: '#ffd070' });
+defT(CHEST, { n: 'Truhe', solid: true, hard: 2.5, drop: 'truhe', map: '#8a5a30' });
+defT(DARKPLANK, { n: 'Dunkle Bretter', solid: true, hard: 3, drop: 'dunklebretter', map: '#4e3220' });
+defT(LIGHTPLANK, { n: 'Helle Bretter', solid: true, hard: 3, drop: 'hellebretter', map: '#d8c49a' });
+defT(SANDSTONE, { n: 'Sandstein', solid: true, hard: 4, drop: 'sandstein', map: '#d4c084' });
+defT(SMOOTHSTONE, { n: 'Glatter Stein', solid: true, hard: 5, drop: 'glattstein', map: '#8e9098' });
+IT.glas = { id: 'glas', n: 'Glas', tile: GLASS, d: 'Durchsichtig. Lässt Licht durch.' };
+IT.ziegel = { id: 'ziegel', n: 'Ziegel', tile: BRICK, d: 'Gebrannter Lehm für feste Mauern.' };
+IT.steinziegel = { id: 'steinziegel', n: 'Steinziegel', tile: STONEBRICK };
+IT.moosziegel = { id: 'moosziegel', n: 'Moosziegel', tile: MOSSBRICK, d: 'Sieht aus wie eine alte Ruine.' };
+IT.laterne = { id: 'laterne', n: 'Laterne', tile: LANTERN, d: 'Leuchtet heller als eine Fackel.' };
+IT.truhe = { id: 'truhe', n: 'Truhe', tile: CHEST, d: 'Rechtsklick öffnet sie. 27 Fächer zum Einlagern.' };
+IT.dunklebretter = { id: 'dunklebretter', n: 'Dunkle Bretter', tile: DARKPLANK };
+IT.hellebretter = { id: 'hellebretter', n: 'Helle Bretter', tile: LIGHTPLANK };
+IT.sandstein = { id: 'sandstein', n: 'Sandstein', tile: SANDSTONE };
+IT.glattstein = { id: 'glattstein', n: 'Glatter Stein', tile: SMOOTHSTONE };
+/* global RECIPES */
+RECIPES.push(
+  { o: 'truhe', n: 1, i: { bretter: 8 } },
+  { o: 'glas', n: 4, i: { sand: 4, fackel: 1 } },
+  { o: 'ziegel', n: 4, i: { lehm: 4, fackel: 1 } },
+  { o: 'steinziegel', n: 4, i: { stein: 4 } },
+  { o: 'moosziegel', n: 2, i: { steinziegel: 2, laub: 2 } },
+  { o: 'glattstein', n: 4, i: { stein: 4, sand: 1 } },
+  { o: 'sandstein', n: 2, i: { sand: 4 } },
+  { o: 'laterne', n: 2, i: { eisen: 1, glas: 1, fackel: 1 } },
+  { o: 'dunklebretter', n: 4, i: { bretter: 4, schlamm: 1 } },
+  { o: 'hellebretter', n: 4, i: { bretter: 4, sand: 1 } },
+);
+
+export const NB = 47;
+// Render-Arten: 0 Luft, 1 Würfel, 2 Laub (Alpha, nicht gegeneinander gekappt), 3 Kreuz (Pflanzen), 4 Fackel, 5 Wasser, 6 Flach (Plattform), 7 Glas
 export const RT = new Uint8Array(NB);
 export const SOLID = new Uint8Array(NB);    // Kollision
 export const OPAQ = new Uint8Array(NB);     // verdeckt Nachbarflächen & blockt Licht
@@ -35,7 +71,7 @@ export const TEX = [];                       // [oben, seite, unten] Texturnamen
 function def(id, rt, tex, o) {
   RT[id] = rt; TEX[id] = Array.isArray(tex) ? tex : [tex, tex, tex];
   const t = T[id];
-  SOLID[id] = (rt === 1 || rt === 6 || (o && o.solid)) ? 1 : 0;
+  SOLID[id] = (rt === 1 || rt === 6 || rt === 7 || (o && o.solid)) ? 1 : 0;
   OPAQ[id] = rt === 1 ? 1 : 0;
   LDIM[id] = o && o.dim || 0;
   EMIT[id] = o && o.emit || 0;
@@ -79,6 +115,16 @@ def(CLAY, 1, 'clay');
 def(FERN, 3, 'fern');
 def(MUSHROOM, 3, 'mushroom');
 def(ICE, 1, 'ice');
+def(GLASS, 7, 'glass');
+def(BRICK, 1, 'brick');
+def(STONEBRICK, 1, 'stonebrick');
+def(MOSSBRICK, 1, 'mossbrick');
+def(LANTERN, 1, 'lantern', { emit: 15, glow: 1 });
+def(CHEST, 1, ['chest_top', 'chest_side', 'chest_top']);
+def(DARKPLANK, 1, 'darkplank');
+def(LIGHTPLANK, 1, 'lightplank');
+def(SANDSTONE, 1, ['sandstone_top', 'sandstone', 'sandstone_top']);
+def(SMOOTHSTONE, 1, 'smoothstone');
 // Schlafhöhle ist ein Würfel, aber man kann darin schlafen
 SOLID[SLEEPNEST] = 1;
 

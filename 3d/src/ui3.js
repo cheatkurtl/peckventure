@@ -90,7 +90,7 @@ export const Ach = {
 };
 
 export const UI = {
-  inv: false, map: false, shop: false, held: null, tip: null, scroll: 0, hoverKey: '', iconCache: {}, selNameT: 0, lastSel: -1,
+  inv: false, chest: null, map: false, shop: false, held: null, tip: null, scroll: 0, hoverKey: '', iconCache: {}, selNameT: 0, lastSel: -1,
   heart: null, heartE: null, layout: null,
   init() {
     const h = ['.KK.KK.', 'KRRKRRK', 'KRWRRRK', 'KRRRRRK', '.KRRRK.', '..KRK..', '...K...'];
@@ -455,7 +455,7 @@ export const UI = {
   drawInventory(P, hooks) {
     const sz = 18, gap = 2, cols = 10, rows = 4;
     const iw = cols * (sz + gap) - gap + 12, ih = rows * (sz + gap) - gap + 14;
-    const cw = 160, eh = 62;
+    const cw = this.chest ? 192 : 160, eh = 62;
     const totalW = iw + 10 + cw;
     const ix = Math.round(VW / 2 - totalW / 2), iy = Math.max(30, Math.round(VH / 2 - (ih + eh + 18) / 2) - 10);
     const cx = ix + iw + 10, cy = iy, ch = ih + 14 + eh;
@@ -494,7 +494,8 @@ export const UI = {
       if (this.inRect(x, y, 9, 9)) this.tip = { txt: BOSS_INFO[k].name, sub: G.bosses[k] ? 'Besiegt' : 'Noch nicht besiegt' };
     });
     text('Max. Leben ' + P.maxhp, ex + ew - 8, ey + eh - 11, '#ff8a9a', 1, 2);
-    if (G.mode === 'creative') this.drawCreative(P, cx, cy, cw, ch);
+    if (this.chest) this.drawChest(P, cx, cy, cw, ch);
+    else if (G.mode === 'creative') this.drawCreative(P, cx, cy, cw, ch);
     else {
     // Werkbank
     this.panel(cx, cy, cw, ch, 'Werkbank');
@@ -525,6 +526,52 @@ export const UI = {
       d.age = -40; this.held = null;
     }
   },
+  // ---------- Truhe ----------
+  chestInv() { return this.chest && World.chests[this.chest.k]; },
+  chestSync() { if (this.chest && MP.on) MP.send({ t: 'chest', k: this.chest.k, inv: World.chests[this.chest.k] || null }); },
+  drawChest(P, cx, cy, cw, ch) {
+    const inv = this.chestInv(); if (!inv) return;
+    this.panel(cx, cy, cw, ch, 'Truhe');
+    const sz = 18, gap = 2, cols = 9, shift = keys.ShiftLeft || keys.ShiftRight;
+    for (let i = 0; i < 27; i++) {
+      const x = cx + 6 + (i % cols) * (sz + gap), y = cy + 8 + Math.floor(i / cols) * (sz + gap), hov = this.inRect(x, y, sz, sz);
+      this.slot(x, y, sz, false, hov);
+      this.item(inv[i], x, y, sz);
+      if (!hov) continue;
+      if (inv[i]) this.tip = { item: inv[i].id };
+      if (mouse.lp) {
+        if (shift && inv[i] && !this.held) { const left = addItem(P.inv, inv[i].id, inv[i].n); inv[i] = left ? { id: inv[i].id, n: left } : null; Snd.play('ui'); }
+        else this.arrClick(inv, i);
+        this.chestSync();
+      }
+      if (mouse.rp) { this.arrRClick(inv, i); this.chestSync(); }
+    }
+    const by = cy + 8 + 3 * (sz + gap) + 6;
+    if (this.btn(cx + 6, by, (cw - 18) / 2, 13, 'Alles einlagern')) {
+      for (let i = 10; i < 40; i++) { const s = P.inv[i]; if (!s) continue; const left = addItem(inv, s.id, s.n); P.inv[i] = left ? { id: s.id, n: left } : null; }
+      Snd.play('ui'); this.chestSync();
+    }
+    if (this.btn(cx + 12 + (cw - 18) / 2, by, (cw - 18) / 2, 13, 'Alles nehmen')) {
+      for (let i = 0; i < 27; i++) { const s = inv[i]; if (!s) continue; const left = addItem(P.inv, s.id, s.n); inv[i] = left ? { id: s.id, n: left } : null; }
+      Snd.play('ui'); this.chestSync();
+    }
+    const tips = ['Shift-Klick: verschieben', '"Einlagern" lässt die', 'Schnellleiste (1-0) liegen'];
+    tips.forEach((t, i) => text(t, cx + cw / 2, by + 22 + i * 9, COL.dim, 1, 1));
+  },
+  arrClick(arr, i) {
+    const s = arr[i];
+    if (!this.held) { if (s) { this.held = s; arr[i] = null; Snd.play('ui'); } return; }
+    if (!s) { arr[i] = this.held; this.held = null; }
+    else if (s.id === this.held.id) { const k = Math.min(999 - s.n, this.held.n); s.n += k; this.held.n -= k; if (!this.held.n) this.held = null; }
+    else { arr[i] = this.held; this.held = s; }
+    Snd.play('ui');
+  },
+  arrRClick(arr, i) {
+    const s = arr[i];
+    if (!this.held && s && s.n > 1) { const h = Math.ceil(s.n / 2); this.held = { id: s.id, n: h }; s.n -= h; }
+    else if (this.held && (!s || s.id === this.held.id)) { if (!s) arr[i] = { id: this.held.id, n: 1 }; else s.n++; this.held.n--; if (!this.held.n) this.held = null; }
+    Snd.play('ui');
+  },
   // Kreativ: alle Gegenstände zum Herausnehmen; etwas hineinlegen = löschen
   drawCreative(P, cx, cy, cw, ch) {
     this.panel(cx, cy, cw, ch, 'Alle Gegenstände');
@@ -552,6 +599,10 @@ export const UI = {
   },
   clickSlot(P, i, shift) {
     const s = P.inv[i];
+    if (shift && s && !this.held && this.chestInv()) {
+      const left = addItem(this.chestInv(), s.id, s.n); P.inv[i] = left ? { id: s.id, n: left } : null;
+      this.chestSync(); Snd.play('ui'); return;
+    }
     if (shift && s && !this.held) {
       const from = i < 10 ? [10, 40] : [0, 10];
       const id = s.id, n = s.n; P.inv[i] = null;
@@ -575,7 +626,7 @@ export const UI = {
   },
   closeInventory(P) {
     if (this.held) { const left = addItem(P.inv, this.held.id, this.held.n); if (left) spawnDrop(this.held.id, left, P.x, P.y + 0.5, P.z); this.held = null; }
-    this.inv = false;
+    this.inv = false; this.chest = null;
   },
   drawTooltip(P) {
     const tp = this.tip; if (!tp) return;

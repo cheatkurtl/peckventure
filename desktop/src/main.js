@@ -319,6 +319,12 @@ function selfTest() {
   w.webContents.on('console-message', (e, level, msg) => { if (level >= 3) errs.push(msg.slice(0, 200)); });
   w.loadFile(GAME('peck3d.html'), { hash: 'quick' });
   setTimeout(async () => {
+    // warten, bis die Schnellwelt fertig geladen ist (höchstens 45 s)
+    for (let i = 0; i < 60; i++) {
+      let st = ''; try { st = await w.webContents.executeJavaScript('window.PeckMain ? PeckMain.state : ""'); } catch (e) {}
+      if (st === 'game') { await new Promise(res => setTimeout(res, 1500)); break; }
+      await new Promise(res => setTimeout(res, 500));
+    }
     let r = 'n/a';
     try { r = await w.webContents.executeJavaScript("JSON.stringify({state: PeckMain.state, gl2: !!document.getElementById('gl').getContext('webgl2'), sections: PeckR.sections.size, calls: PeckR.renderer.info.render.calls})"); } catch (e) { r = 'Fehler: ' + e.message; }
     let mp = 'n/a';
@@ -327,7 +333,7 @@ function selfTest() {
     try { ded = await selfTestDedicated(); } catch (e) { ded = 'Fehler: ' + e.message; }
     console.log('SELFTEST ' + r + ' MP ' + mp + ' SERVER ' + ded + ' ERRORS ' + JSON.stringify(errs));
     app.exit(0);
-  }, 15000);
+  }, 3000);
 }
 
 // Selbsttest des Dauerservers: leere Welt anlegen, als eigenen Prozess starten, beitreten, beenden

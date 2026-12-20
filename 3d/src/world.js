@@ -95,7 +95,7 @@ export const World = {
     const N = WX * WY * WZ;
     this.b = new Uint8Array(N); this.l = new Uint8Array(N);
     this.biome = new Uint8Array(WX * WZ); this.surf = new Uint8Array(WX * WZ);
-    this.dmg = new Map(); this.dirty = new Set(); this.rooms = [];
+    this.dmg = new Map(); this.dirty = new Set(); this.rooms = []; this.chests = {};
     const R = mulberry32(seed);
     const S = seed % 10000;
     yield ['Hügel werden geformt', 0.02];
@@ -421,6 +421,9 @@ export const World = {
   // ---------------------------------------------------------
   //  Speichern: RLE über das Blockfeld
   // ---------------------------------------------------------
+  // Zusatzdaten der Welt (für Speichern und Mehrspieler)
+  metaOut() { return { seed: this.seed, spawn: this.spawn, rooms: this.rooms, chests: this.chests || {} }; },
+  chestKey(x, y, z) { return x + ',' + y + ',' + z; },
   serialize() {
     const b = this.b, out = [];
     let i = 0;
@@ -444,7 +447,7 @@ export const World = {
       const v = s.charCodeAt(k), n = s.charCodeAt(k + 1) | (s.charCodeAt(k + 2) << 8);
       this.b.fill(v, p, p + n); p += n;
     }
-    this.seed = meta.seed; this.spawn = meta.spawn; this.rooms = meta.rooms || [];
+    this.seed = meta.seed; this.spawn = meta.spawn; this.rooms = meta.rooms || []; this.chests = meta.chests || {};
     this.biome = new Uint8Array(WX * WZ); this.surf = new Uint8Array(WX * WZ);
     const S = this.seed % 10000;
     for (let z = 0; z < WZ; z++) for (let x = 0; x < WX; x++) {

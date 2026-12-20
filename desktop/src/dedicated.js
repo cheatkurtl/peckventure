@@ -91,6 +91,11 @@ function run(dir, port, log = console.log) {
         }
         encodedValid = false; dirty = true;
       }
+      if (m.t === 'chest' && typeof m.k === 'string' && m.k.length < 40) {
+        meta.chests = meta.chests || {};
+        if (Array.isArray(m.inv) && m.inv.length <= 27) meta.chests[m.k] = m.inv; else delete meta.chests[m.k];
+        dirty = true;
+      }
       if (m.t === 'time' || m.t === 'world' || m.t === 'need-world') return;   // nur der Server bestimmt Zeit und Welt
       m.from = ws.id;
       broadcast(ws, m);
