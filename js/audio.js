@@ -70,6 +70,7 @@ const Snd = {
       case 'peckWood': this.noise(0.05, 0.6, 1100 + r * 400, 5); this.tone(520 + r * 80, 0.045, 'triangle', 0.18, 300); break;
       case 'clank': this.tone(1500, 0.09, 'square', 0.07, 1300); this.noise(0.06, 0.3, 4000, 3); break;
       case 'break': this.noise(0.14, 0.5, 700, 0.8, 'lowpass'); this.tone(180, 0.08, 'triangle', 0.15, 90); break;
+      case 'step': if (p) this.noise(0.03, 0.12, 2400 + r * 800, 2); else this.noise(0.045, 0.09, 900 + r * 500, 0.7, 'lowpass'); break;
       case 'leaves': this.noise(0.2, 0.25, 3000, 0.6, 'highpass'); break;
       case 'hit': this.noise(0.07, 0.6, 700, 1.5); this.tone(240, 0.1, 'square', 0.12, 90); break;
       case 'hurt': this.tone(520, 0.22, 'sawtooth', 0.12, 140); this.noise(0.1, 0.3, 500); break;

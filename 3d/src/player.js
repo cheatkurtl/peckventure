@@ -1,7 +1,7 @@
 // ============================================================
 //  PECKVENTURE 3D – Der Specht: Steuerung, Kamera, Fähigkeiten
 // ============================================================
-/* global mixHex, keys, kp, mouse, Snd, T, IT, BEAKS, ARMORS, WINGS, opts, clamp, lerp,
+/* global STONE, DEEPROCK, PLANK, mixHex, keys, kp, mouse, Snd, T, IT, BEAKS, ARMORS, WINGS, opts, clamp, lerp,
    TRUNK, ROTWOOD, BIRCH, AIR, LEAVES, TALLGRASS, LOOTNEST, SLEEPNEST, PLATFORM, TORCH, HEARTROOT */
 import * as THREE from 'three';
 import { World, WY } from './world.js';
@@ -168,7 +168,10 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     if (P.onGround && vyBefore < -15) { hurtPlayer(P, Math.round((-vyBefore - 15) * 4), null); }
     if (P.onGround || P.swim) P.sta = Math.min(W.sta, P.sta + 0.6);
     if (ml > 0.1) P.yaw = Math.atan2(mx, mz);
-    if (ml > 0.1 && P.onGround) P.hopT++;
+    if (ml > 0.1 && P.onGround) {
+      P.hopT++;
+      if (P.hopT % 9 === 4) { const g = World.get(Math.floor(P.x), Math.floor(P.y - 0.05), Math.floor(P.z)); Snd.play('step', g === STONE || g === DEEPROCK || g === PLANK ? 1 : 0); }
+    }
   }
   if (P.flapT > 0) P.flapT--;
   if (P.failT > 0) P.failT--;

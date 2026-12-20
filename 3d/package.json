@@ -1,6 +1,6 @@
 {
   "name": "peckventure-3d",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "Peckventure 3D – Specht-Abenteuer in einer Voxel-Welt",
   "scripts": {

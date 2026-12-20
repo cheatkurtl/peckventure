@@ -27,6 +27,7 @@ const GradeShader = {
 };
 import { World, WX, WY, WZ, CS, NCX, NCY, NCZ } from './world.js';
 import { buildSection } from './mesher.js';
+import { SunInfo } from './models.js';
 import { buildAtlasData, TSZ } from './textures.js';
 
 export { THREE };
@@ -370,6 +371,7 @@ export const R = {
   renderShadows(camPos) {
     const sd = this.skyU.uSunDir.value, on = opts.shadows3 !== false && sd.y > 0.06 ? this.shadowStrength : 0;
     this.uniforms.uShadowOn.value = on;
+    SunInfo.on = on; SunInfo.x = sd.x; SunInfo.y = sd.y; SunInfo.z = sd.z;
     if (on <= 0.01) return;
     // alle 2 Bilder neu (Sonne wandert langsam, Bäume fallen selten)
     if ((this.shadowFrame++ & 1) && this._lastSC && this._lastSC.distanceToSquared(camPos) < 4) return;

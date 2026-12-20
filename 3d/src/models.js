@@ -3,6 +3,10 @@
 // ============================================================
 import * as THREE from 'three';
 import { World } from './world.js';
+import { SOLID, RT } from './blocks.js';
+
+// Sonnenrichtung und Schattenstärke (setzt der Renderer)
+export const SunInfo = { x: 0, y: 1, z: 0, on: 0 };
 
 const GEO = new THREE.BoxGeometry(1, 1, 1);
 
@@ -28,8 +32,18 @@ export class Model {
   // Licht der Umgebung übernehmen (Himmels- + Blocklicht an der Position)
   shade(x, y, z, flash) {
     const li = World.light(Math.floor(x), Math.floor(y), Math.floor(z));
-    const sky = Math.pow((li >> 4) / 15, 1.5), blk = Math.pow((li & 15) / 15, 1.4);
-    const f = Math.max(0.16, sky);
+    let sky = Math.pow((li >> 4) / 15, 1.5);
+    const blk = Math.pow((li & 15) / 15, 1.4);
+    // Schatten: alle paar Bilder ein Strahl Richtung Sonne
+    if (SunInfo.on > 0.01 && sky > 0.3) {
+      if (!(this._st = (this._st || 0) + 1) || this._st % 6 === 1 || this._sun === undefined) {
+        const h = World.raycast(x, y + 0.05, z, SunInfo.x, SunInfo.y, SunInfo.z, 40, id => id !== 0 && id !== 28 && (SOLID[id] || RT[id] === 2));
+        this._sunT = h ? 0 : 1;
+      }
+      this._sun = this._sun === undefined ? this._sunT : this._sun + (this._sunT - this._sun) * 0.15;
+      sky *= 1 - SunInfo.on * 0.35 * (1 - this._sun);
+    }
+    const f = Math.max(0.16, Math.pow(sky, 0.75) * 1.05);
     for (const m of this.mats) {
       if (m.userData.glow) continue;
       m.color.copy(m.userData.base).multiplyScalar(f);
