@@ -100,6 +100,30 @@ const Snd = {
       }
       case 'owlFar': this.tone(300, 0.3, 'sine', 0.05, 280); this.tone(290, 0.45, 'sine', 0.05, 250, 0.45); break;
       case 'fail': this.tone(200, 0.12, 'square', 0.08, 120); break;
+      // --- Tiere (p = Lautstärke 0..1 je nach Entfernung) ---
+      case 'quail': { // dreisilbiger Ruf: kurz, lang ansteigend, kurz
+        const v = 0.05 * (p || 1), b = 1900 + r * 200;
+        this.tone(b, 0.06, 'sine', v, b * 1.05);
+        this.tone(b * 1.1, 0.16, 'sine', v, b * 1.45, 0.12);
+        this.tone(b * 1.2, 0.07, 'sine', v, b * 1.15, 0.34);
+        break;
+      }
+      case 'squirrel': { // schnelles Keckern
+        const v = 0.06 * (p || 1), n = 5 + Math.floor(r * 5);
+        for (let i = 0; i < n; i++) { this.noise(0.025, v * 3, 3200 + r * 600, 6, 'bandpass', i * 0.055); this.tone(2600 + (i % 2) * 300, 0.02, 'square', v * 0.35, 2000, i * 0.055); }
+        break;
+      }
+      case 'hedgehog': { // Schnüffeln und Grunzen
+        const v = 0.14 * (p || 1);
+        for (let i = 0; i < 3; i++) this.noise(0.07, v, 500 + r * 200, 1.5, 'bandpass', i * 0.12);
+        this.tone(140 + r * 30, 0.08, 'triangle', v * 0.5, 110, 0.36);
+        break;
+      }
+      case 'snail': this.noise(0.18, 0.05 * (p || 1), 300, 0.7, 'lowpass'); break;
+      case 'quailHurt': this.tone(2600, 0.12, 'sine', 0.06 * (p || 1), 1500); break;
+      case 'squirrelHurt': this.tone(3200, 0.1, 'square', 0.03 * (p || 1), 2000); this.tone(3000, 0.08, 'square', 0.03 * (p || 1), 1800, 0.09); break;
+      case 'hedgehogHurt': this.tone(420, 0.14, 'sawtooth', 0.05 * (p || 1), 260); break;
+      case 'snailHurt': this.noise(0.1, 0.1 * (p || 1), 400, 1, 'lowpass'); break;
     }
   },
 

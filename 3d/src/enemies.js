@@ -38,12 +38,16 @@ export function spawnEnemy(type, x, y, z, minion) {
   G.enemies.push(e);
   return e;
 }
-export function removeEnemy(e) { G.scene.remove(e.model.root); e.model.dispose(); G.enemies.splice(G.enemies.indexOf(e), 1); }
+export function removeEnemy(e) { const i = G.enemies.indexOf(e); if (i < 0) return; G.scene.remove(e.model.root); e.model.dispose(); G.enemies.splice(i, 1); if (e.netId && !e.remote && Net.gone) Net.gone(e); }
+// Mehrspieler-Haken für Tiere (setzt animalsync.js)
+export const Net = { hit: null, loot: null, gone: null };
 
 export function hurtEnemy(e, dmg, src, light) {
   const crit = Math.random() < 0.1;
   if (crit) dmg = Math.round(dmg * 1.5);
+  if (e.remote) { e.flash = 8; Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 6, 2.5); Snd.play('hit'); if (e.passive) Snd.play(e.type + 'Hurt', 0.9); if (Net.hit) Net.hit(e, dmg, src, light); return; }
   e.hp -= dmg; e.flash = 8; e.panic = 240;
+  if (e.passive) Snd.play(e.type + 'Hurt', 0.9);
   floatText(e.x, e.y + e.h + 0.3, e.z, (crit ? '!' : '') + dmg, crit ? '#ffd76a' : '#ffffff', crit);
   if (src) { const dx = e.x - src.x, dz = e.z - src.z, l = Math.hypot(dx, dz) || 1; const k = light ? 2 : 5; e.vx = dx / l * k; e.vz = dz / l * k; if (!e.fly) e.vy = 3; e.kb = 12; }
   Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 6, 2.5);
@@ -54,8 +58,12 @@ export function hurtEnemy(e, dmg, src, light) {
 export function killEnemy(e, drum) {
   Snd.play('kill');
   Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 18, 3.5);
-  for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x, e.y + 0.3, e.z);
-  if (e.passive) { stat('animal_' + e.type); removeEnemy(e); return; }
+  if (!(e.passive && e.killer)) for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x, e.y + 0.3, e.z);
+  if (e.passive) {
+    stat('animal_' + e.type);
+    if (e.killer && Net.loot) { const l = []; for (const [id, a, b, p] of e.drops) if (Math.random() < p) l.push([id, irnd(a, b)]); Net.loot(e, l); }
+    removeEnemy(e); return;
+  }
   if (Math.random() < 0.12) spawnDrop('larve', 1, e.x, e.y + 0.3, e.z);
   if (e.type === 'goldbeetle') { toast('Goldkäfer erwischt! Was für ein Schatz.', '#ffd76a'); stat('gold'); }
   G.kills++; stat('kill_' + e.type);
@@ -76,8 +84,32 @@ function separate(e) {
   }
 }
 
-export function enemyUpdate(e, dt, P, night) {
+// Tiere eines Mitspielers: nur Position nachführen und animieren
+function remoteUpdate(e, dt, P) {
   e.t++;
+  if (e.flash > 0) e.flash--;
+  if (!e.net || performance.now() - e.netSeen > 2500) { removeEnemy(e); return; }
+  const [tx, ty, tz, yaw, fl] = e.net, ox = e.x, oz = e.z;
+  const far = Math.hypot(tx - e.x, ty - e.y, tz - e.z) > 6;
+  e.x += (tx - e.x) * (far ? 1 : 0.2); e.y += (ty - e.y) * (far ? 1 : 0.2); e.z += (tz - e.z) * (far ? 1 : 0.2);
+  e.vx = (e.x - ox) / dt; e.vz = (e.z - oz) / dt; e.vy = 0; e.onGround = true;
+  e.yaw = yaw; e.curl = !!(fl & 1);
+  animalSound(e, P);
+  poseModel(e);
+}
+// Tierlaute: ab und zu, lauter je näher
+function animalSound(e, P, force) {
+  if (!e.passive) return;
+  e.callT = (e.callT ?? 300 + Math.random() * 900) - 1;
+  if (e.callT > 0 && !force) return;
+  e.callT = e.type === 'snail' ? 1500 + Math.random() * 2000 : 500 + Math.random() * 1100;
+  const d = Math.hypot(P.x - e.x, P.y - e.y, P.z - e.z);
+  if (d < 22) Snd.play(e.type, Math.max(0.05, 1 - d / 22));
+}
+export function enemyUpdate(e, dt, P, night) {
+  if (e.remote) { remoteUpdate(e, dt, P); return; }
+  e.t++;
+  animalSound(e, P);
   if (e.flash > 0) e.flash--;
   if (e.cd > 0) e.cd--;
   if (e.kb > 0) e.kb--;
@@ -136,7 +168,9 @@ export function enemyUpdate(e, dt, P, night) {
   if (Math.hypot(e.vx, e.vz) > 0.2) e.yaw = Math.atan2(e.vx, e.vz);
   // Treffer am Spieler
   if (e.dmg > 0 && !P.dead && dist < e.hw + 0.45 && Math.abs(P.y + 0.25 - (e.y + e.h / 2)) < e.h / 2 + 0.45) hurtPlayer(P, e.dmg, e);
-  // Modell
+  poseModel(e);
+}
+function poseModel(e) {
   const M = e.model, r = M.root;
   r.position.set(e.x, e.y, e.z);
   let dy = e.yaw - r.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
@@ -155,7 +189,7 @@ export function enemyUpdate(e, dt, P, night) {
 // ---------- Spawnen ----------
 // friedliche Tiere: tagsüber an der Oberfläche, je nach Gebiet
 function animalTick(P, night) {
-  if (G.enemies.filter(e => e.passive).length >= 7 || Math.random() < 0.5) return;
+  if (G.enemies.filter(e => e.passive && Math.hypot(e.x - P.x, e.z - P.z) < 48).length >= 7 || Math.random() < 0.5) return;
   const a = Math.random() * Math.PI * 2, r = rnd(16, 32);
   const x = Math.floor(P.x + Math.cos(a) * r), z = Math.floor(P.z + Math.sin(a) * r);
   if (x < 2 || z < 2 || x >= WX - 2 || z >= WZ - 2) return;

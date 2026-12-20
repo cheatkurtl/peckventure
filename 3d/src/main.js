@@ -17,6 +17,7 @@ import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
 import { Menu3D, refreshMenuTextures } from './menu.js';
 import { TexPacks, makeTemplate, sheetToTextures, imageToTexture } from './texpacks.js';
 import { SHADER_PACKS, ShaderPacks } from './shaderpacks.js';
+import { AnimalSync } from './animalsync.js';
 import { MP, MP_PORT, LanScan } from './mp.js';
 import { Debug, Commands, takeScreenshot, setMode, allItems } from './sandbox.js';
 
@@ -348,6 +349,7 @@ export const Main = {
   hasSave: false, info: null, savedFlash: 0, autosaveT: 0, last: 0, acc: 0, menuT: 0, logo: null,
 
   async boot() {
+    AnimalSync.init();
     resize();
     R.init(document.getElementById('gl'));
     G.scene = R.scene;
@@ -804,6 +806,7 @@ export const Main = {
     updateCamera(P, dt);
     playerVisual(P, dt);
     MP.tick(P, dt);
+    AnimalSync.tick();
     // Musik
     const under = P.y < World.surfaceY(P.x, P.z) - 10;
     Snd.setTrack(G.boss && G.boss.state !== 'flee' ? 'boss' : under ? 'cave' : night ? 'night' : 'day');
