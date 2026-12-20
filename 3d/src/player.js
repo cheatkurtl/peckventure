@@ -145,9 +145,13 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     const acc = P.onGround ? 0.25 : 0.08;
     P.vx = lerp(P.vx, mx * spd, acc); P.vz = lerp(P.vz, mz * spd, acc);
     if (P.swim) {
-      P.vy = Math.max(P.vy - 9 * dt, -2.2);
-      if (jumpH) P.vy = Math.min(P.vy + 18 * dt, 2.6);
-      P.vx *= 0.92; P.vz *= 0.92;
+      // Vögel schwimmen oben: Auftrieb bis der Kopf über Wasser ist; Shift taucht
+      const dive = keys.ShiftLeft || keys.ShiftRight || keys.KeyC;
+      const under = World.get(Math.floor(P.x), Math.floor(P.y + 0.32), Math.floor(P.z)) === WATER;
+      if (dive) P.vy -= 10 * dt; else P.vy += (under ? 16 : -8) * dt;
+      P.vy *= 0.9; P.vy = clamp(P.vy, -2.6, 3);
+      if (jumpP && !under) { P.vy = 6.2; Snd.play('flap'); Parts.burst(P.x, P.y + 0.2, P.z, '#cfe8ff', 8, 1.6, { grav: 6 }); }
+      P.vx *= 0.95; P.vz *= 0.95;
     } else {
       P.vy -= 21 * dt;
     }

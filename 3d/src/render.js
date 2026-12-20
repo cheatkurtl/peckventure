@@ -99,12 +99,15 @@ void main() {
   float alpha = 1.0;
   #ifdef WATER
     float fres = clamp(1.0 - abs(normalize(cameraPosition - vWPos).y), 0.0, 1.0);
-    col = mix(col, uSkyCol * 0.55 + uAmb * 0.6, fres * 0.45 * sky);
-    alpha = 0.62 + fres * 0.3;
+    // Himmel spiegelt sich bei flachem Blickwinkel, Sonnenglitzern auf den Wellen
+    col = mix(col, uFogCol * (0.35 + 0.5 * sky), pow(fres, 3.0) * 0.55 * sky);
+    float spark = pow(max(0.0, sin(vWPos.x * 7.3 + uTime * 1.7 + sin(vWPos.z * 1.3)) * sin(vWPos.z * 6.1 - uTime * 1.3 + sin(vWPos.x * 1.7))), 60.0);
+    col += uSkyCol * spark * 0.28 * sky * (1.0 - smoothstep(10.0, 40.0, vDist));
+    alpha = 0.7 + pow(fres, 2.0) * 0.25;
   #endif
   float fd = vDist / uFogFar;
-  float fog = clamp((fd - 0.4) / 0.6, 0.0, 1.0);
-  fog = fog * fog * (3.0 - 2.0 * fog) + fd * 0.08;
+  float fog = clamp((fd - 0.5) / 0.5, 0.0, 1.0);
+  fog = fog * fog * (3.0 - 2.0 * fog) + fd * 0.05;
   fog = clamp(fog, 0.0, 1.0);
   vec3 fogCol = uFogCol;
   if (uUnder > 0.5) { fog = clamp(vDist / 18.0, 0.0, 1.0); fogCol = vec3(0.05, 0.16, 0.3) * (0.3 + uSkyCol.g); }
@@ -134,7 +137,7 @@ void main() {
   if (uNight > 0.01 && d.y > 0.0) {
     vec3 g = floor(d * 220.0);
     float s = h(g);
-    if (s > 0.9975) col += vec3(1.0, 0.96, 0.9) * uNight * (0.6 + 0.4 * sin(uTime * 2.0 + s * 300.0)) * clamp(d.y * 3.0, 0.0, 1.0) * 1.4;
+    if (s > 0.9975) col += vec3(1.0, 0.96, 0.9) * uNight * uNight * uNight * (0.6 + 0.4 * sin(uTime * 2.0 + s * 300.0)) * clamp(d.y * 3.0, 0.0, 1.0) * 1.4;
   }
   fragColor = vec4(col, 1.0);
 }`;
@@ -182,7 +185,7 @@ export const R = {
     // Nachbearbeitung
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.55, 0.92);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.45, 1.05);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
@@ -217,10 +220,10 @@ export const R = {
       const v = Math.sin(x * 0.37) * Math.cos(z * 0.29) + Math.sin((x + z) * 0.13) * 0.8 + Math.cos(x * 0.11 - z * 0.21) * 0.6;
       if (v > 0.9) cells.push([x, z]);
     }
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.82, emissive: 0x404858 });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
     const im = new THREE.InstancedMesh(g, mat, cells.length);
     const m = new THREE.Matrix4();
-    cells.forEach(([x, z], i) => { m.makeScale(CELL, 3.5, CELL); m.setPosition((x - N / 2) * CELL, 0, (z - N / 2) * CELL); im.setMatrixAt(i, m); });
+    cells.forEach(([x, z], i) => { m.makeScale(CELL, 2.5, CELL); m.setPosition((x - N / 2) * CELL, 0, (z - N / 2) * CELL); im.setMatrixAt(i, m); });
     im.frustumCulled = false;
     this.clouds = im; this.cloudSpan = N * CELL;
     this.scene.add(im);
@@ -308,11 +311,11 @@ export const R = {
     this.skyU.uZenith.value.copy(zen); this.skyU.uHorizon.value.copy(hor);
     this.skyU.uSunDir.value.copy(sd); this.skyU.uNight.value = 1 - day;
     this.skyU.uSunCol.value.setRGB(1, 0.85 - dusk * 0.3, 0.6 - dusk * 0.35).multiplyScalar(1 - weatherDark * 0.8);
-    const sk = new THREE.Color().setRGB(0.1, 0.12, 0.24).lerp(new THREE.Color(1.15, 1.08, 0.98), day).lerp(new THREE.Color(1.1, 0.7, 0.5), dusk * 0.5);
+    const sk = new THREE.Color().setRGB(0.1, 0.12, 0.24).lerp(new THREE.Color(1.06, 1.0, 0.92), day).lerp(new THREE.Color(1.1, 0.7, 0.5), dusk * 0.5);
     sk.multiplyScalar(wd);
     this.uniforms.uSkyCol.value.copy(sk);
     this.uniforms.uAmb.value.setRGB(0.055, 0.06, 0.085).multiplyScalar(1 + day * 1.5);
-    this.uniforms.uFogCol.value.copy(hor);
+    this.uniforms.uFogCol.value.copy(hor).lerp(zen, 0.18);
     this.hemi.intensity = 0.3 + day * 0.8 * wd; this.hemi.color.copy(sk);
     this.sun.intensity = day * 1.3 * wd; this.sun.position.copy(camPos).addScaledVector(sd, 50); this.sun.target.position.copy(camPos);
     this.sky.position.copy(camPos);
@@ -326,8 +329,8 @@ export const R = {
     this.uniforms.uTorch.value.setRGB(1.3 * fl, 0.82 * fl, 0.45 * fl);
     if (this.clouds) {
       const off = (this.uniforms.uTime.value * 1.2) % 192 - 96;
-      this.clouds.position.set(WX / 2 + off, 118, WZ / 2);
-      this.clouds.material.color.copy(this.skyU.uHorizon.value).lerp(new THREE.Color(1, 1, 1), 0.6);
+      this.clouds.position.set(WX / 2 + off, 132, WZ / 2);
+      this.clouds.material.color.copy(this.skyU.uHorizon.value).lerp(this.uniforms.uSkyCol.value, 0.5).multiplyScalar(0.92);
     }
     if (this.bloom.enabled || true) this.composer.render(); else this.renderer.render(this.scene, this.camera);
   },

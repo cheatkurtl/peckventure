@@ -85,6 +85,53 @@ const Weather = {
   },
 };
 
+
+// ---------- Gamepad ----------
+const Pad = {
+  prev: [], active: false, held: {},
+  setKey(k, on) { if (on && !keys[k]) kp[k] = true; if (on) { keys[k] = true; this.held[k] = 1; } else if (this.held[k]) { keys[k] = false; delete this.held[k]; } },
+  poll() {
+    const list = navigator.getGamepads ? navigator.getGamepads() : [];
+    let gp = null; for (const g of list) if (g && g.connected) { gp = g; break; }
+    if (!gp) return;
+    const b = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    const ax = i => { const v = gp.axes[i] || 0; return Math.abs(v) > 0.18 ? v : 0; };
+    const press = i => b(i) && !this.prev[i];
+    const any = gp.buttons.some(x => x.pressed) || gp.axes.some(v => Math.abs(v) > 0.3);
+    if (any && !this.active) { this.active = true; Snd.unlock && Snd.unlock(); }
+    if (!this.active) return;
+    const inGame = Main.state === 'game' && !Main.paused && !UI.blocking() && !(G.winShown && !G.winAck);
+    const lx = ax(0), ly = ax(1), rx = ax(2), ry = ax(3);
+    if (inGame) {
+      this.setKey('KeyA', lx < -0.35); this.setKey('KeyD', lx > 0.35);
+      this.setKey('KeyW', ly < -0.35); this.setKey('KeyS', ly > 0.35);
+      this.setKey('Space', b(0));
+      look.dx += Math.sign(rx) * rx * rx * 16; look.dy += Math.sign(ry) * ry * ry * 12;
+      const peck = b(7) || b(2), place = b(6) || b(1);
+      if (peck && !mouse.l) mouse.lp = true; mouse.l = peck;
+      if (place && !mouse.r) mouse.rp = true; mouse.r = place;
+      if (press(3)) kp.KeyQ = true;
+      if (press(5)) kp.KeyF = true;
+      if (press(4) || press(14)) mouse.wheel -= 1;
+      if (press(15)) mouse.wheel += 1;
+      if (press(12)) kp.KeyV = true;
+      if (press(13)) kp.KeyE = true;
+      if (press(11)) kp.KeyM = true;
+    } else {
+      ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space'].forEach(k => this.setKey(k, false));
+      if (mouse.x < 0) { mouse.x = VW / 2; mouse.y = VH / 2; }
+      mouse.x = clamp(mouse.x + (lx + rx) * 3.2, 0, VW - 1); mouse.y = clamp(mouse.y + (ly + ry) * 3.2, 0, VH - 1);
+      if (press(0)) mouse.lp = true; mouse.l = b(0);
+      if (press(1)) kp.Escape = true;
+      if (press(2)) mouse.rp = true;
+      if (b(12)) mouse.wheel -= press(12) ? 1 : 0; if (press(13)) mouse.wheel += 1;
+    }
+    if (press(9)) kp.Escape = true;
+    if (press(8)) kp.Tab = true;
+    for (let i = 0; i < gp.buttons.length; i++) this.prev[i] = b(i);
+  },
+};
+
 // ---------- Hooks für Spieler-Aktionen ----------
 const hooks = {
   invOpen: false,
@@ -129,7 +176,9 @@ export const Main = {
     this.tip = pick(TIPS);
     Snd.setTrack('menu');
     // Maus-Blick per Pointer-Lock
+    addEventListener('keydown', () => { Pad.active = false; });
     addEventListener('mousemove', e => {
+      if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) Pad.active = false;
       if (document.pointerLockElement === cv) { look.dx += e.movementX; look.dy += e.movementY; }
       else if (this.noLock && this.state === 'game' && !this.paused && !UI.blocking()) { look.dx += e.movementX * 1.4; look.dy += e.movementY * 1.4; }
     });
@@ -141,6 +190,7 @@ export const Main = {
       const dtMs = Math.min(100, now - (this.last || now)); this.last = now;
       this.acc += dtMs;
       let steps = 0;
+      Pad.poll();
       const edges = { lp: mouse.lp, rp: mouse.rp, mp: mouse.mp, wheel: mouse.wheel };
       while (this.acc >= 1000 / 60 && steps < 4) { this.update(1 / 60); endInput(); this.acc -= 1000 / 60; steps++; }
       if (steps === 4) this.acc = 0;
@@ -153,7 +203,7 @@ export const Main = {
     if (q) this.newWorld(+q[1] || 12345);
   },
   // Maus fangen; geht das nicht (eingebettete Fenster, manche Browser), steuert die Mausbewegung trotzdem die Kamera
-  locked() { return this.noLock || document.pointerLockElement === cv; },
+  locked() { return this.noLock || Pad.active || document.pointerLockElement === cv; },
   lock() {
     if (this.noLock) return;
     const fail = () => { this.noLock = true; toast('Maus kann nicht gefangen werden - bewege die Maus zum Umschauen.', '#c9e88a'); };
@@ -462,8 +512,9 @@ export const Main = {
       ['Rechtsklick', 'Block setzen · essen · benutzen · schlafen'], ['Q / Mittelklick', 'Zunge: Larven, Harz, Beute greifen'],
       ['F (am Stamm)', 'Trommelwirbel: Schockwelle'], ['1-0 / Mausrad', 'Schnellleiste'], ['Tab / I', 'Rucksack und Werkbank'],
       ['E', 'Mit Kuno handeln'], ['M', 'Karte'], ['V', 'Ich-Perspektive'], ['Shift + Mausrad', 'Kamera-Abstand'], ['Esc', 'Pause'],
+      ['Gamepad', 'A springen, RT picken, LT setzen, Y Zunge, RB trommeln'],
     ];
-    const w = Math.min(340, VW - 20), h = rows.length * 11 + 40, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    const w = Math.min(440, VW - 20), h = rows.length * 11 + 40, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
     UI.panel(x, y, w, h, 'Steuerung');
     rows.forEach(([k, d], i) => { text(k, x + 12, y + 12 + i * 11, COL.gold, 1, 0); text(d, x + 100, y + 12 + i * 11, COL.ink, 1, 0); });
     return UI.btn(x + w / 2 - 40, y + h - 22, 80, 15, 'Zurück') || kp.Escape;

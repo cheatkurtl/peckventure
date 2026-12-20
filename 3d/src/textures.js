@@ -127,7 +127,7 @@ make('pine_side', t => { for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y+
 make('pine_top', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); t.set(x, y, d > 7 ? P.pine : mul(Math.floor(d) % 2 ? rgb('#b08a5a') : rgb('#c8a070'), rr(0.95, 1.05))); } });
 make('swamp_top', t => { t.noise(P.swamp, 0.09); t.blob(rgb('#3a5e2a'), 4, 1, 2); t.speck(rgb('#7a9a4a'), 10); });
 make('swamp_side', t => { t.d.set(T3.mud.d); for (let x = 0; x < 16; x++) { const h = 2 + (R() * 4 | 0); for (let y = 0; y < h; y++) t.set(x, y, mul(P.swamp, rr(0.85, 1.1))); } });
-make('water', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const w = Math.sin((x + y * 0.5) * 0.8) * 0.5 + 0.5; t.set(x, y, mix(P.water, rgb('#6aa8e0'), w * 0.35 + R() * 0.1), 0.72); } });
+make('water', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const w = Math.sin((x + y * 0.5) * 0.8) * 0.5 + 0.5; t.set(x, y, mix(rgb('#1f5a8c'), rgb('#3f86b8'), w * 0.45 + R() * 0.1), 0.72); } });
 make('nest_top', t => { t.noise(rgb('#b08a50'), 0.12); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 4.5) t.set(x, y, mul(rgb('#3a2414'), rr(0.8, 1.1))); else if (d < 6) t.set(x, y, rgb('#d8b878')); } });
 make('nest_side', t => { t.d.set(T3.plank.d); for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) if (Math.hypot(x - 7.5, y - 7.5) < 4) t.set(x, y, rgb('#24160c')); });
 // Pflanzen (Kreuz-Modelle, transparenter Hintergrund)

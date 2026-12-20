@@ -288,7 +288,6 @@ export const World = {
         for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (Math.abs(dx) + Math.abs(dz) <= r + (r > 1 ? 1 : 0)) put(x + dx, y + i, z + dz, PINELEAF);
       }
       put(x, y + h + 1, z, PINELEAF);
-      if (this.biome[z * WX + x] === 2) for (let i = 0; i < 3; i++) put(x, y + h + 2, z, SNOW);
     } else if (kind === 'dead') {
       const h = 6 + Math.floor(R() * 6);
       for (let i = 0; i < h; i++) put(x, y + i, z, R() < 0.55 ? ROTWOOD : TRUNK, true);
