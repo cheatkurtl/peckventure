@@ -90,6 +90,8 @@ in float vSky; in float vBlk; in float vAO; in float vShade;
 flat in float vFlags;
 in float vDist;
 in vec3 vWPos;
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main() {
   vec4 t = texture(uTex, vec3(vUv, vLayer));
   #ifdef WATER
@@ -100,6 +102,11 @@ void main() {
     if (t.a < 0.5) discard;
   #endif
   vec3 albedo = t.rgb;
+  #ifndef WATER
+    // großflächige Farbvariation, damit sich Gras, Sand und Fels nicht sichtbar wiederholen
+    vec2 mp = vWPos.xz * 0.045 + vec2(vWPos.y * 0.02);
+    albedo *= 0.9 + 0.2 * vnoise(mp + vnoise(mp * 2.7) * 0.8);
+  #endif
   // Sonnenschatten aus der Schattenkarte (4 Proben, weiche Kanten)
   float sunVis = 1.0;
   if (uShadowOn > 0.01 && vSky > 0.3) {

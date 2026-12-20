@@ -8,6 +8,7 @@ import './blocks.js';
 import { World, WX, WZ, WY, SEA, BIOMES } from './world.js';
 import { RT, WATER, OPAQ } from './blocks.js';
 import { R } from './render.js';
+import { texCanvas, TEX_NAMES } from './textures.js';
 import { G, addItem, countItem, toast, titleCard, floatText, Parts, stat, statMax } from './state.js';
 import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respawn, look, cam, breakBlock } from './player.js';
 import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, projsUpdate, drumShock, hurtEnemy, NPC, removeEnemy } from './enemies.js';
@@ -46,7 +47,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -1030,6 +1031,6 @@ function T_(id) { return T[id]; }
 const leafCols = {};
 function T3col(id) { return leafCols[id] || (leafCols[id] = T[id].map || '#3f8a2e'); }
 
-window.PeckDbg = { cam, look, UI, NPC, Weather, spawnEnemy, trySummon, MP, TextIn }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
+window.PeckDbg = { cam, look, UI, NPC, Weather, spawnEnemy, trySummon, MP, TextIn, texCanvas, TEX_NAMES }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
 Main.boot();
 void WY; void SEA; void addItem; void countItem; void spawnEnemy; void breakBlock; void BOSS_INFO; void QUESTS; void WATER; void IT; void BEAKS; void ARMORS; void WINGS; void UPG;

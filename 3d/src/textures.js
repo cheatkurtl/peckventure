@@ -1,9 +1,12 @@
 // ============================================================
-//  PECKVENTURE 3D – handgemalte (prozedurale) 16x16-Texturen
+//  PECKVENTURE 3D – prozedurale Block-Texturen (32x32)
+//  Kachelbares Rauschen, Zellen (Steine, Kiesel), Maserung und Rinde
+//  werden direkt im Spiel erzeugt - keine fremden Bilddateien.
 // ============================================================
 /* global mulberry32, hex2rgb */
 
-export const TSZ = 16;
+export const TSZ = 32;
+const M = TSZ - 1;
 const R = mulberry32(90210);
 const rr = (a, b) => a + R() * (b - a);
 const ri = (a, b) => Math.floor(rr(a, b + 1));
@@ -11,141 +14,300 @@ const ri = (a, b) => Math.floor(rr(a, b + 1));
 function rgb(h) { return hex2rgb(h); }
 function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 function mul(a, f) { return [a[0] * f, a[1] * f, a[2] * f]; }
+const sat = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const smooth = (a, b, v) => { const t = sat((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 class Tex {
-  constructor() { this.d = new Float32Array(TSZ * TSZ * 4); }
-  set(x, y, c, a = 1) { x &= 15; y &= 15; const k = (y * TSZ + x) * 4; this.d[k] = c[0]; this.d[k + 1] = c[1]; this.d[k + 2] = c[2]; this.d[k + 3] = a; }
-  get(x, y) { x &= 15; y &= 15; const k = (y * TSZ + x) * 4; return [this.d[k], this.d[k + 1], this.d[k + 2], this.d[k + 3]]; }
-  fill(c, a = 1) { for (let y = 0; y < TSZ; y++) for (let x = 0; x < TSZ; x++) this.set(x, y, c, a); return this; }
+  constructor(S = TSZ) { this.S = S; this.m = S - 1; this.d = new Float32Array(S * S * 4); }
+  set(x, y, c, a = 1) { x &= this.m; y &= this.m; const k = (y * this.S + x) * 4; this.d[k] = c[0]; this.d[k + 1] = c[1]; this.d[k + 2] = c[2]; this.d[k + 3] = a; }
+  get(x, y) { x &= this.m; y &= this.m; const k = (y * this.S + x) * 4; return [this.d[k], this.d[k + 1], this.d[k + 2], this.d[k + 3]]; }
+  fill(c, a = 1) { for (let y = 0; y < this.S; y++) for (let x = 0; x < this.S; x++) this.set(x, y, c, a); return this; }
   clear() { this.d.fill(0); return this; }
+  each(fn) { for (let y = 0; y < this.S; y++) for (let x = 0; x < this.S; x++) { const r = fn(x, y); if (r) this.set(x, y, r, r[3] === undefined ? 1 : r[3]); } return this; }
+  shade(x, y, f) { const c = this.get(x, y); if (c[3] > 0) this.set(x, y, mul(c, f), c[3]); }
   noise(base, amt, dark) {
-    for (let y = 0; y < TSZ; y++) for (let x = 0; x < TSZ; x++) {
-      const f = 1 + (R() - 0.5) * amt * 2;
-      this.set(x, y, mul(base, f));
-    }
-    if (dark) for (let i = 0; i < dark; i++) this.set(ri(0, 15), ri(0, 15), mul(base, rr(0.62, 0.8)));
+    for (let y = 0; y < this.S; y++) for (let x = 0; x < this.S; x++) this.set(x, y, mul(base, 1 + (R() - 0.5) * amt * 2));
+    if (dark) for (let i = 0; i < dark; i++) this.set(ri(0, this.m), ri(0, this.m), mul(base, rr(0.62, 0.8)));
     return this;
   }
-  speck(col, n, size = 1) { for (let i = 0; i < n; i++) { const x = ri(0, 15), y = ri(0, 15); for (let s = 0; s < size; s++) this.set(x + (s % 2), y + (s >> 1), mul(col, rr(0.85, 1.15))); } return this; }
+  speck(col, n, size = 1) { for (let i = 0; i < n; i++) { const x = ri(0, this.m), y = ri(0, this.m); for (let s = 0; s < size; s++) this.set(x + (s % 2), y + (s >> 1), mul(col, rr(0.85, 1.15))); } return this; }
   blob(col, n, rmin, rmax) {
     for (let i = 0; i < n; i++) {
-      const cx = rr(0, 16), cy = rr(0, 16), r = rr(rmin, rmax);
+      const cx = rr(0, this.S), cy = rr(0, this.S), r = rr(rmin, rmax);
       for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
         if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) this.set(x, y, mul(col, rr(0.88, 1.12)));
       }
     }
     return this;
   }
-  edge(f) { // leichte Kanten-Abdunklung für "gemalten" Look
-    for (let i = 0; i < TSZ; i++) for (const [x, y] of [[i, 0], [i, 15], [0, i], [15, i]]) { const c = this.get(x, y); this.set(x, y, mul(c, f), c[3]); }
-    return this;
+  // Kiesel/Klumpen mit Licht oben links und Schatten unten rechts
+  pebble(cx, cy, r, col) {
+    for (let y = Math.floor(cy - r - 1); y <= cy + r + 1; y++) for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) {
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx / r, dy / (r * 0.8));
+      if (d <= 1) this.set(x, y, mul(col, 1.08 - (dx + dy) / (r * 4) + rr(-0.04, 0.04)));
+      else if (d <= 1.3 && dx + dy > 0) this.shade(x, y, 0.78);
+    }
   }
 }
 
+// ---------- kachelbares Rauschen ----------
+function makeNoise(seed) {
+  const r = mulberry32(seed), grids = {};
+  return (x, y, cx, cy = cx) => {
+    const key = cx + 'x' + cy;
+    let g = grids[key];
+    if (!g) { g = new Float32Array(cx * cy); for (let i = 0; i < g.length; i++) g[i] = r(); grids[key] = g; }
+    const fx = x / TSZ * cx, fy = y / TSZ * cy, x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const tx = fx - x0, ty = fy - y0, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const at = (i, j) => g[((j % cy + cy) % cy) * cx + ((i % cx + cx) % cx)];
+    const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+}
+const N1 = makeNoise(11), N2 = makeNoise(23), N3 = makeNoise(37);
+function fbm(n, x, y, cx = 4, cy = cx, oct = 4) {
+  let v = 0, amp = 0.5, tot = 0;
+  for (let o = 0; o < oct && cx <= TSZ && cy <= TSZ; o++) { v += n(x, y, cx, cy) * amp; tot += amp; amp *= 0.5; cx *= 2; cy *= 2; }
+  return v / tot;
+}
+// Zellen (Voronoi), kachelbar: [Abstand nächster, Abstand zweitnächster, Zell-Zufallswert]
+function cells(seed, n) {
+  const r = mulberry32(seed), pts = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) pts.push([(i + 0.15 + r() * 0.7) * TSZ / n, (j + 0.15 + r() * 0.7) * TSZ / n, r()]);
+  return (x, y) => {
+    let d1 = 1e9, d2 = 1e9, id = 0;
+    for (const p of pts) for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const dx = x + 0.5 - (p[0] + ox * TSZ), dy = y + 0.5 - (p[1] + oy * TSZ), d = Math.sqrt(dx * dx + dy * dy);
+      if (d < d1) { d2 = d1; d1 = d; id = p[2]; } else if (d < d2) d2 = d;
+    }
+    return [d1, d2, id];
+  };
+}
+
 const P = {
-  dirt: rgb('#7a4f30'), dirtD: rgb('#5a3820'), grass: rgb('#5fa83a'), grassL: rgb('#86c64e'), grassD: rgb('#3f7f2a'),
-  stone: rgb('#7d808a'), stoneD: rgb('#5c5f69'), stoneL: rgb('#9a9da6'), bark: rgb('#6b4428'), barkD: rgb('#4a2e1a'), barkL: rgb('#8a5a33'),
-  ring: rgb('#c09060'), ringD: rgb('#8a6038'), leaf: rgb('#3f8a2e'), leafL: rgb('#5fae3e'), leafD: rgb('#2a6020'),
-  plank: rgb('#b07a45'), plankD: rgb('#80522c'), rot: rgb('#6e5a46'), rotD: rgb('#4e3e30'),
+  dirt: rgb('#7a4f30'), dirtD: rgb('#553420'), dirtL: rgb('#946440'), grass: rgb('#5fa83a'), grassL: rgb('#8ccc52'), grassD: rgb('#3a7628'),
+  stone: rgb('#80838d'), stoneD: rgb('#585b65'), stoneL: rgb('#a2a5ae'), bark: rgb('#6b4428'), barkD: rgb('#3e2614'), barkL: rgb('#8e5e36'),
+  ring: rgb('#c09060'), ringD: rgb('#8a6038'), leaf: rgb('#3f8a2e'), leafL: rgb('#66b444'), leafD: rgb('#245a1c'),
+  plank: rgb('#b07a45'), plankD: rgb('#7a4c28'), plankL: rgb('#c8935a'), rot: rgb('#6e5a46'), rotD: rgb('#4e3e30'),
   amber: rgb('#f0982c'), amberL: rgb('#ffd070'), iron: rgb('#c8a088'), crystal: rgb('#7fe0ff'), crystalL: rgb('#e0fbff'),
-  snow: rgb('#eef4fa'), snowD: rgb('#c8d8e8'), mud: rgb('#4e3b2c'), deep: rgb('#3c3a4c'), deepD: rgb('#2a2836'),
-  sand: rgb('#dccb8e'), sandD: rgb('#c0ac70'), birch: rgb('#e2dccd'), birchD: rgb('#2a2622'), pine: rgb('#5a3c26'),
-  pineleaf: rgb('#2b5e48'), birchleaf: rgb('#8cc04a'), autumn: rgb('#d8742a'), autumnR: rgb('#c0442a'), autumnY: rgb('#e8b040'),
+  snow: rgb('#eef4fa'), snowD: rgb('#c4d4e6'), mud: rgb('#4e3b2c'), deep: rgb('#3c3a4c'), deepD: rgb('#26242f'),
+  sand: rgb('#dccb8e'), sandD: rgb('#bea86c'), birch: rgb('#e6e0d2'), birchD: rgb('#2a2622'), pine: rgb('#5a3c26'),
+  pineleaf: rgb('#2b5e48'), birchleaf: rgb('#8cc04a'), autumn: rgb('#d8742a'), autumnR: rgb('#b8402a'), autumnY: rgb('#e8b040'),
   swamp: rgb('#4f7a3a'), bed: rgb('#1e1c26'), water: rgb('#3a78c0'), gravel: rgb('#7d7a78'), clay: rgb('#a88a76'), ice: rgb('#a8d8f0'),
 };
 
 const T3 = {};
 function make(name, fn) { const t = new Tex(); fn(t); T3[name] = t; }
+// alte 16er-Pixelzeichnungen (Pflanzen, Fackel, Risse) doppelt so groß übernehmen
+function make16(name, fn) {
+  const s = new Tex(16); fn(s);
+  const t = new Tex(), k = TSZ / 16;
+  for (let y = 0; y < TSZ; y++) for (let x = 0; x < TSZ; x++) { const c = s.get((x / k) | 0, (y / k) | 0); t.set(x, y, c, c[3]); }
+  T3[name] = t;
+}
 
 make('none', t => t.clear());
-make('dirt', t => { t.noise(P.dirt, 0.08, 18); t.speck(P.dirtD, 10, 2); t.speck(rgb('#9a6a44'), 6); });
-make('grass_top', t => { t.noise(P.grass, 0.07); t.speck(P.grassL, 26); t.speck(P.grassD, 18); });
+
+// ---------- Erde und Gras ----------
+make('dirt', t => {
+  t.each((x, y) => { const n = fbm(N1, x, y, 4); return mul(mix(P.dirtD, P.dirtL, smooth(0.25, 0.8, n)), rr(0.92, 1.06)); });
+  for (let i = 0; i < 9; i++) t.pebble(rr(0, 32), rr(0, 32), rr(0.9, 1.8), mix(rgb('#8a7a6a'), P.dirtL, R()));
+  t.speck(P.dirtD, 30); t.speck(rgb('#3a2414'), 12);
+});
+const grassTop = (t, base, light, dark) => {
+  t.each((x, y) => { const n = fbm(N2, x, y, 4); return mul(mix(dark, light, smooth(0.2, 0.85, n)), rr(0.93, 1.05)); });
+  // einzelne Halme: kurze helle Striche mit dunklem Fuß
+  for (let i = 0; i < 70; i++) {
+    const x = ri(0, M), y = ri(0, M), h = ri(2, 4), c = R() < 0.6 ? light : base;
+    for (let k = 0; k < h; k++) t.set(x, y - k, mul(c, 1 + k * 0.05 + rr(-0.05, 0.05)));
+    t.shade(x, y + 1, 0.8);
+  }
+  t.speck(dark, 30);
+};
+make('grass_top', t => grassTop(t, P.grass, P.grassL, P.grassD));
 make('grass_side', t => {
-  t.noise(P.dirt, 0.08, 14); t.speck(P.dirtD, 8, 2);
-  for (let x = 0; x < 16; x++) { const h = 3 + (R() * 3 | 0); for (let y = 0; y < h; y++) t.set(x, y, mul(y === h - 1 ? P.grassD : P.grass, rr(0.9, 1.1))); }
-});
-make('stone', t => {
-  t.noise(P.stone, 0.05); t.blob(P.stoneL, 3, 1, 2.2); t.blob(P.stoneD, 4, 0.8, 1.8);
-  for (let i = 0; i < 3; i++) { let x = ri(0, 15), y = ri(0, 15); for (let k = 0; k < 5; k++) { t.set(x, y, P.stoneD); x += ri(-1, 1); y += 1; } }
-});
-make('oak_side', t => {
-  for (let x = 0; x < 16; x++) { const base = (x % 4 === 0) ? P.barkD : (x % 4 === 2 ? P.barkL : P.bark); for (let y = 0; y < 16; y++) t.set(x, y, mul(base, rr(0.88, 1.1))); }
-  for (let i = 0; i < 8; i++) { const x = ri(0, 15), y = ri(0, 14); t.set(x, y, P.barkD); t.set(x, y + 1, P.barkD); }
-});
-make('oak_top', t => {
-  t.fill(P.ring);
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-    const d = Math.hypot(x - 7.5, y - 7.5);
-    if (d > 7) t.set(x, y, mul(P.bark, rr(0.9, 1.1)));
-    else t.set(x, y, mul(Math.floor(d) % 3 === 0 ? P.ringD : P.ring, rr(0.94, 1.06)));
+  t.d.set(T3.dirt.d);
+  for (let x = 0; x < TSZ; x++) {
+    const h = 6 + Math.round(fbm(N3, x, 0, 8, 1) * 6) + (R() < 0.18 ? ri(1, 4) : 0);
+    for (let y = 0; y < h; y++) t.set(x, y, mul(y >= h - 1 ? P.grassD : mix(P.grassL, P.grass, y / h), rr(0.9, 1.08)));
+    t.shade(x, h, 0.72); t.shade(x, h + 1, 0.86);
   }
 });
-const leafTex = (base, light, dark, extra) => t => {
+
+// ---------- Gestein ----------
+const rock = (t, seed, n, base, light, dark, crack = 0.9) => {
+  const V = cells(seed, n);
+  t.each((x, y) => {
+    const [d1, d2, id] = V(x, y), e = d2 - d1;
+    let c = mix(dark, light, smooth(0.15, 0.9, fbm(N1, x + seed, y, 4) * 0.7 + id * 0.3));
+    if (e < crack) c = mul(dark, 0.72);                      // Fugen
+    else if (e < crack + 1.2) c = mul(c, 0.86);              // Schatten an der Fuge
+    return mul(c, rr(0.95, 1.04));
+  });
+  // Licht oben an jedem Stein
+  for (let y = 0; y < TSZ; y++) for (let x = 0; x < TSZ; x++) { const a = V(x, y), b = V(x, y - 1); if (a[2] !== b[2] && a[1] - a[0] > crack) t.shade(x, y, 1.14); }
+};
+make('stone', t => { rock(t, 5, 4, P.stone, P.stoneL, P.stoneD); t.speck(P.stoneD, 20); });
+make('deeprock', t => { rock(t, 9, 3, P.deep, rgb('#55536a'), P.deepD, 1.1); t.speck(rgb('#6a6884'), 14); });
+make('gravel', t => {
+  t.each((x, y) => mul(mix(rgb('#5a5654'), P.gravel, fbm(N2, x, y, 8)), rr(0.9, 1.05)));
+  for (let i = 0; i < 46; i++) t.pebble(rr(0, 32), rr(0, 32), rr(1.2, 2.6), mix(rgb('#6a6664'), rgb('#aaa6a0'), R()));
+});
+make('amber', t => {
+  t.d.set(T3.stone.d);
+  for (let i = 0; i < 5; i++) { const cx = rr(4, 28), cy = rr(4, 28), r = rr(2, 3.6); t.pebble(cx, cy, r, P.amber); t.set(Math.round(cx - r / 3), Math.round(cy - r / 3), P.amberL); t.set(Math.round(cx - r / 3) + 1, Math.round(cy - r / 3), P.amberL); }
+});
+make('iron', t => {
+  t.d.set(T3.stone.d);
+  for (let i = 0; i < 7; i++) { const cx = rr(3, 29), cy = rr(3, 29); for (let k = 0; k < 3; k++) t.pebble(cx + rr(-2, 2), cy + rr(-2, 2), rr(1, 1.8), mix(P.iron, rgb('#e0b898'), R())); }
+});
+make('mud', t => {
+  t.each((x, y) => { const n = fbm(N3, x, y, 4); return mul(mix(mul(P.mud, 0.7), mul(P.mud, 1.15), n), rr(0.94, 1.05)); });
+  for (let i = 0; i < 6; i++) { const cx = rr(0, 32), cy = rr(0, 32), r = rr(1.5, 3); for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (Math.hypot(x - cx, (y - cy) * 1.6) < r) t.set(Math.round(x), Math.round(y), mul(rgb('#3a3028'), 1 + (y < cy ? 0.25 : 0))); }
+});
+make('sand', t => {
+  t.each((x, y) => { const w = Math.sin((y + fbm(N1, x, y, 4) * 10) * Math.PI / 4) * 0.5 + 0.5; return mul(mix(P.sandD, P.sand, 0.45 + w * 0.55), rr(0.95, 1.04)); });
+  t.speck(rgb('#f4e8b8'), 30); t.speck(P.sandD, 24); t.speck(rgb('#a08860'), 8);
+});
+make('clay', t => { t.each((x, y) => { const band = Math.sin((y + fbm(N2, x, y, 4, 2) * 6) * 0.9) * 0.5 + 0.5; return mul(mix(mul(P.clay, 0.86), mul(P.clay, 1.08), band), rr(0.96, 1.03)); }); });
+make('snow', t => {
+  t.each((x, y) => mul(mix(P.snowD, P.snow, smooth(0.15, 0.75, fbm(N1, x, y, 4))), rr(0.98, 1.02)));
+  for (let i = 0; i < 18; i++) t.set(ri(0, M), ri(0, M), [255, 255, 255]);
+});
+make('snow_side', t => {
+  t.d.set(T3.dirt.d);
+  for (let x = 0; x < TSZ; x++) {
+    const h = 8 + Math.round(fbm(N2, x, 0, 8, 1) * 6) + (R() < 0.12 ? ri(1, 3) : 0);
+    for (let y = 0; y < h; y++) t.set(x, y, mul(mix(P.snow, P.snowD, y / h * 0.6), rr(0.97, 1.02)));
+    t.shade(x, h, 0.75);
+  }
+});
+make('ice', t => {
+  t.each((x, y) => mix(mul(P.ice, 0.88), rgb('#d8f2ff'), sat(fbm(N3, x, y, 2) * 0.8 + (M - y) / TSZ * 0.3)));
+  for (let i = 0; i < 4; i++) { let x = rr(0, 32), y = rr(0, 32); const a = rr(0, Math.PI * 2); for (let k = 0; k < 14; k++) { t.set(Math.round(x), Math.round(y), [240, 252, 255]); x += Math.cos(a + rr(-0.5, 0.5)); y += Math.sin(a + rr(-0.5, 0.5)); } }
+});
+
+// ---------- Holz ----------
+// Rinde: senkrechte, leicht geschwungene Furchen zwischen Borkenplatten
+const barkTex = (t, base, light, dark, n, wob) => {
+  const F = [];
+  for (let k = 0; k < n; k++) F.push([(k + rr(0.25, 0.75)) * TSZ / n, rr(0.7, 1.4), ri(1, 2), rr(0, 6.28), rr(1, 2.6)]);
+  const dist = (x, y) => {
+    let best = 1e9;
+    for (const f of F) {
+      const fx = f[0] + Math.sin(y / TSZ * 6.2832 * f[2] + f[3]) * f[4] * wob;
+      let d = ((x - fx) % TSZ + TSZ) % TSZ; d = Math.min(d, TSZ - d) / f[1];
+      if (d < best) best = d;
+    }
+    return best;
+  };
+  t.each((x, y) => {
+    const d = dist(x + 0.5, y + 0.5);
+    if (d < 1) return mul(dark, rr(0.78, 1.0));
+    const plate = fbm(N1, x, y, 4, 2, 3);
+    return mul(mix(mix(base, dark, 0.4), mix(base, light, plate), smooth(1, 3.2, d)), rr(0.92, 1.06));
+  });
+  // Licht auf der linken Plattenkante, kurze Querrisse
+  for (let y = 0; y < TSZ; y++) for (let x = 0; x < TSZ; x++) if (dist(x + 0.5, y + 0.5) >= 1 && dist(x - 0.5, y + 0.5) < 1) t.shade(x, y, 1.2);
+  for (let i = 0; i < n * 2; i++) { const x = ri(0, M), y = ri(0, M), w = ri(2, 3); for (let k = 0; k < w; k++) t.set(x + k, y, mul(dark, 0.9)); }
+};
+make('oak_side', t => { barkTex(t, P.bark, P.barkL, P.barkD, 6, 1); });
+make('pine_side', t => { barkTex(t, P.pine, rgb('#80583a'), rgb('#33200f'), 4, 0.6); for (let i = 0; i < 10; i++) { const x = ri(0, M), y = ri(0, M); t.set(x, y, rgb('#a0703f')); } });
+const rings = (t, wood, woodD, barkC) => {
+  t.each((x, y) => {
+    const d = Math.hypot(x - 15.5, y - 15.5);
+    if (d > 14.2) return mul(barkC, rr(0.8, 1.1));
+    const r = d + fbm(N2, x, y, 4) * 2.2;
+    return mul(Math.sin(r * 1.5) > 0.55 ? woodD : wood, rr(0.95, 1.04) * (1 - d / 80));
+  });
+  for (let i = 0; i < 3; i++) { const a = rr(0, 6.28); for (let k = 2; k < 12; k++) t.set(Math.round(15.5 + Math.cos(a) * k), Math.round(15.5 + Math.sin(a) * k), mul(woodD, 0.8)); }
+};
+make('oak_top', t => rings(t, P.ring, P.ringD, P.bark));
+make('birch_side', t => {
+  t.each((x, y) => mul(mix(rgb('#cdc6b6'), P.birch, fbm(N3, x, y, 4, 8)), rr(0.97, 1.03)));
+  // Querstriche (Lentizellen): dünn, dunkelgrau, mit hellem Rand darunter
+  for (let i = 0; i < 22; i++) {
+    const y = ri(0, M), x = ri(0, M), w = ri(2, 6), c = mix(P.birchD, rgb('#5a5248'), R());
+    for (let k = 0; k < w; k++) { t.set(x + k, y, mul(c, rr(0.9, 1.1))); t.shade(x + k, y + 1, 1.05); }
+    if (w > 4 && R() < 0.5) for (let k = 1; k < w - 1; k++) t.set(x + k, y - 1, mix(c, P.birch, 0.5));
+  }
+  for (let i = 0; i < 2; i++) { const cx = rr(0, 32), cy = rr(0, 32); for (let k = 0; k < 6; k++) t.set(Math.round(cx + rr(-2, 2)), Math.round(cy + rr(-1, 1)), rgb('#3a342c')); }
+});
+make('plank', t => {
+  t.each((x, y) => {
+    const board = y >> 3, off = board * 11;
+    const g = fbm(N1, x + off, y, 2, 16, 2);                 // Maserung längs
+    let c = mix(P.plankD, P.plankL, smooth(0.25, 0.85, g));
+    c = mul(c, 0.92 + ((board * 37) % 5) * 0.03);
+    if ((y & 7) === 7) c = mul(P.plankD, 0.7);               // Fuge
+    else if ((y & 7) === 0) c = mul(c, 1.12);                // Kante oben
+    return mul(c, rr(0.97, 1.03));
+  });
+  for (let b = 0; b < 4; b++) { const sx = (b % 2) ? 9 : 25; for (let y = b * 8; y < b * 8 + 7; y++) { t.set(sx, y, mul(P.plankD, 0.75)); t.shade(sx + 1, y, 1.12); } t.set(sx - 4, b * 8 + 3, rgb('#4a3a30')); t.set(sx + 4, b * 8 + 3, rgb('#4a3a30')); }
+});
+make('rot_side', t => {
+  barkTex(t, P.rot, rgb('#867058'), P.rotD, 5, 1.3);
+  for (let i = 0; i < 5; i++) t.pebble(rr(0, 32), rr(0, 32), rr(1.2, 2.2), rgb('#9a8a62'));   // Pilzflecken
+  for (let i = 0; i < 10; i++) { const x = ri(0, M), y = ri(0, M); t.set(x, y, rgb('#20160e')); t.set(x + 1, y, rgb('#20160e')); t.shade(x, y + 1, 0.8); }  // Bohrlöcher
+});
+make('swamp_top', t => { grassTop(t, P.swamp, rgb('#6e9a4a'), rgb('#33522a')); t.blob(rgb('#3a3a22'), 4, 1, 2.2); });
+make('swamp_side', t => {
+  t.d.set(T3.mud.d);
+  for (let x = 0; x < TSZ; x++) { const h = 4 + Math.round(fbm(N3, x, 3, 8, 1) * 8); for (let y = 0; y < h; y++) t.set(x, y, mul(mix(rgb('#6e9a4a'), P.swamp, y / h), rr(0.88, 1.08))); t.shade(x, h, 0.75); }
+});
+
+// ---------- Laub ----------
+const leafTex = (base, light, dark, extra, holes = 0.4) => t => {
   t.clear();
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-    const v = R();
-    if (v < 0.13) continue; // Löcher
-    let c = v < 0.35 ? dark : v > 0.85 ? light : base;
-    if (extra && R() < 0.08) c = extra;
-    t.set(x, y, mul(c, rr(0.9, 1.1)));
-  }
+  t.each((x, y) => {
+    const n = fbm(N2, x, y, 8, 8, 3) * 0.75 + R() * 0.25;
+    if (n < holes) return null;                              // Lücken im Laub
+    let c = n < holes + 0.1 ? mul(dark, 0.8) : n < holes + 0.22 ? dark : n > 0.7 ? light : base;
+    if (extra && R() < 0.06) c = extra;
+    return mul(c, rr(0.85, 1.08));
+  });
+  // einzelne Blätter: heller Punkt, Schatten schräg darunter
+  for (let i = 0; i < 60; i++) { const x = ri(0, M), y = ri(0, M); if (t.get(x, y)[3] > 0) { t.set(x, y, mul(light, rr(1, 1.15))); t.set(x + 1, y, mul(light, 0.95)); t.shade(x, y + 1, 0.7); t.shade(x + 1, y + 1, 0.7); } }
 };
 make('leaves', leafTex(P.leaf, P.leafL, P.leafD));
-make('pineleaf', t => { t.clear(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { if ((x + y * 3) % 5 === 0 && R() < 0.7) continue; t.set(x, y, mul(R() < 0.3 ? mul(P.pineleaf, 0.7) : P.pineleaf, rr(0.85, 1.15))); } });
-make('birchleaf', leafTex(P.birchleaf, rgb('#b0dc6a'), rgb('#6a9a34')));
+make('pineleaf', t => {
+  t.clear();
+  for (let i = 0; i < 150; i++) {
+    let x = rr(0, 32), y = rr(0, 32); const dir = R() < 0.5 ? 1 : -1, len = ri(3, 6), c = R() < 0.3 ? mul(P.pineleaf, 0.65) : R() < 0.2 ? rgb('#3f7a5c') : P.pineleaf;
+    for (let k = 0; k < len; k++) { t.set(Math.round(x), Math.round(y), mul(c, rr(0.88, 1.12))); x += dir * 0.7; y += 0.7; }
+  }
+});
+make('birchleaf', leafTex(P.birchleaf, rgb('#b6e070'), rgb('#5e9030')));
 make('autumnleaf', leafTex(P.autumn, P.autumnY, P.autumnR, rgb('#f0d060')));
-make('plank', t => {
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) t.set(x, y, mul(P.plank, rr(0.92, 1.06) * (1 - (y % 4 === 3 ? 0.3 : 0))));
-  for (let r = 0; r < 4; r++) { const sx = (r % 2) ? 5 : 11; for (let y = r * 4; y < r * 4 + 3; y++) t.set(sx, y, P.plankD); }
-  t.speck(P.plankD, 6);
+make('water', t => {
+  t.each((x, y) => { const w = fbm(N3, x, y, 4); const r = Math.sin((x + y * 0.5 + w * 12) * 0.4) * 0.5 + 0.5; return [...mix(rgb('#1f5a8c'), rgb('#4a92c4'), r * 0.5 + w * 0.3), 0.72]; });
 });
-make('platform', t => { t.clear(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (y < 4 || (y > 6 && (x === 2 || x === 13))) t.set(x, y, mul(y < 4 ? P.plank : P.plankD, rr(0.9, 1.08))); });
-make('rot_side', t => {
-  for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) t.set(x, y, mul(x % 3 === 0 ? P.rotD : P.rot, rr(0.85, 1.1)));
-  t.blob(rgb('#8a7a5a'), 4, 0.8, 1.6); // Pilzflecken
-  for (let i = 0; i < 6; i++) t.set(ri(0, 15), ri(0, 15), rgb('#2a1e16')); // Bohrlöcher
-});
-make('rot_top', t => { t.noise(P.rot, 0.12, 20); t.blob(P.rotD, 3, 1, 2.5); });
-make('amber', t => { T3.stone && t.d.set(T3.stone.d); t.blob(P.amber, 4, 1, 2); t.speck(P.amberL, 8); });
-make('iron', t => { t.d.set(T3.stone.d); t.blob(P.iron, 5, 0.8, 1.5); t.speck(rgb('#e8c8b0'), 5); });
-make('crystal', t => { t.noise(P.deep, 0.06); for (let i = 0; i < 5; i++) { const x = ri(1, 13), y = ri(1, 12), h = ri(3, 5); for (let k = 0; k < h; k++) { t.set(x, y + k, P.crystal); t.set(x + 1, y + k, mul(P.crystal, 0.8)); } t.set(x, y, P.crystalL); } });
-make('snow', t => { t.noise(P.snow, 0.03); t.speck(P.snowD, 12); t.speck([1, 1, 1].map(v => v * 255), 6); });
-make('snow_side', t => { t.d.set(T3.dirt.d); for (let x = 0; x < 16; x++) { const h = 4 + (R() * 3 | 0); for (let y = 0; y < h; y++) t.set(x, y, mul(P.snow, rr(0.93, 1.03))); } });
-make('mud', t => { t.noise(P.mud, 0.08, 10); t.blob(mul(P.mud, 0.75), 4, 1, 2); });
-make('deeprock', t => { t.noise(P.deep, 0.07); t.blob(P.deepD, 5, 1, 2); t.speck(rgb('#5a5870'), 8); });
-make('bedrock', t => { t.noise(P.bed, 0.25); t.blob(rgb('#0c0a12'), 5, 1, 2.5); });
-make('sand', t => { t.noise(P.sand, 0.05); t.speck(P.sandD, 22); t.speck(rgb('#f0e4b0'), 8); });
-make('gravel', t => { t.noise(P.gravel, 0.05); t.blob(rgb('#9a9692'), 6, 0.8, 1.6); t.blob(rgb('#5a5654'), 6, 0.6, 1.2); });
-make('clay', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) t.set(x, y, mul(P.clay, rr(0.94, 1.05) * (y % 5 === 0 ? 0.9 : 1))); });
-make('ice', t => { t.noise(P.ice, 0.04); for (let i = 0; i < 3; i++) { let x = ri(0, 15), y = 0; for (let k = 0; k < 10; k++) { t.set(x, y, [235, 250, 255]); x += ri(0, 1); y++; } } });
-make('birch_side', t => {
-  t.noise(P.birch, 0.04);
-  for (let i = 0; i < 7; i++) { const y = ri(0, 15), x = ri(0, 12), w = ri(2, 5); for (let k = 0; k < w; k++) t.set(x + k, y, P.birchD); }
-});
-make('birch_top', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); t.set(x, y, d > 7 ? P.birch : mul(Math.floor(d) % 3 === 0 ? rgb('#c8b088') : rgb('#e0cca0'), rr(0.95, 1.05))); } });
-make('pine_side', t => { for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) t.set(x, y, mul(P.pine, rr(0.82, 1.12) * (((x + (y >> 2)) % 5 === 0) ? 0.7 : 1))); });
-make('pine_top', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); t.set(x, y, d > 7 ? P.pine : mul(Math.floor(d) % 2 ? rgb('#b08a5a') : rgb('#c8a070'), rr(0.95, 1.05))); } });
-make('swamp_top', t => { t.noise(P.swamp, 0.09); t.blob(rgb('#3a5e2a'), 4, 1, 2); t.speck(rgb('#7a9a4a'), 10); });
-make('swamp_side', t => { t.d.set(T3.mud.d); for (let x = 0; x < 16; x++) { const h = 2 + (R() * 4 | 0); for (let y = 0; y < h; y++) t.set(x, y, mul(P.swamp, rr(0.85, 1.1))); } });
-make('water', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const w = Math.sin((x + y * 0.5) * 0.8) * 0.5 + 0.5; t.set(x, y, mix(rgb('#1f5a8c'), rgb('#3f86b8'), w * 0.45 + R() * 0.1), 0.72); } });
-make('nest_top', t => { t.noise(rgb('#b08a50'), 0.12); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 4.5) t.set(x, y, mul(rgb('#3a2414'), rr(0.8, 1.1))); else if (d < 6) t.set(x, y, rgb('#d8b878')); } });
-make('nest_side', t => { t.d.set(T3.plank.d); for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) if (Math.hypot(x - 7.5, y - 7.5) < 4) t.set(x, y, rgb('#24160c')); });
+make('nest_side', t => { t.d.set(T3.plank.d); for (let y = 8; y < 24; y++) for (let x = 8; x < 24; x++) { const d = Math.hypot(x - 15.5, y - 15.5); if (d < 8) t.set(x, y, mul(rgb('#24160c'), 0.8 + d / 30)); else if (d < 9) t.shade(x, y, 0.75); } });
+
+// ---------- aus der 16er-Zeit übernommen (doppelt so groß gezeichnet) ----------
+make16('platform', t => { t.clear(); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (y < 4 || (y > 6 && (x === 2 || x === 13))) t.set(x, y, mul(y < 4 ? P.plank : P.plankD, rr(0.9, 1.08))); });
+make16('rot_top', t => { t.noise(P.rot, 0.12, 20); t.blob(P.rotD, 3, 1, 2.5); });
+make16('crystal', t => { t.noise(P.deep, 0.06); for (let i = 0; i < 5; i++) { const x = ri(1, 13), y = ri(1, 12), h = ri(3, 5); for (let k = 0; k < h; k++) { t.set(x, y + k, P.crystal); t.set(x + 1, y + k, mul(P.crystal, 0.8)); } t.set(x, y, P.crystalL); } });
+make16('bedrock', t => { t.noise(P.bed, 0.25); t.blob(rgb('#0c0a12'), 5, 1, 2.5); });
+make16('birch_top', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); t.set(x, y, d > 7 ? P.birch : mul(Math.floor(d) % 3 === 0 ? rgb('#c8b088') : rgb('#e0cca0'), rr(0.95, 1.05))); } });
+make16('pine_top', t => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); t.set(x, y, d > 7 ? P.pine : mul(Math.floor(d) % 2 ? rgb('#b08a5a') : rgb('#c8a070'), rr(0.95, 1.05))); } });
+make16('nest_top', t => { t.noise(rgb('#b08a50'), 0.12); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 4.5) t.set(x, y, mul(rgb('#3a2414'), rr(0.8, 1.1))); else if (d < 6) t.set(x, y, rgb('#d8b878')); } });
 // Pflanzen (Kreuz-Modelle, transparenter Hintergrund)
 const plant = fn => t => { t.clear(); fn(t); };
-make('tallgrass', plant(t => { for (let i = 0; i < 9; i++) { let x = ri(1, 14); const h = ri(6, 14); for (let y = 15; y > 15 - h; y--) { t.set(x, y, mul(y < 15 - h + 3 ? P.grassL : P.grass, rr(0.85, 1.1))); if (R() < 0.25) x += R() < 0.5 ? -1 : 1; } } }));
-make('fern', plant(t => { for (let s = 0; s < 3; s++) { const bx = 4 + s * 4; for (let y = 15; y > 3; y--) { t.set(bx, y, P.leafD); const w = Math.floor((15 - y) / 3); if (y % 2 === 0) for (let k = 1; k <= 3 - Math.abs(w - 2); k++) { t.set(bx - k, y - 1, P.leaf); t.set(bx + k, y - 1, P.leafL); } } } }));
-make('flower', plant(t => {
+make16('tallgrass', plant(t => { for (let i = 0; i < 9; i++) { let x = ri(1, 14); const h = ri(6, 14); for (let y = 15; y > 15 - h; y--) { t.set(x, y, mul(y < 15 - h + 3 ? P.grassL : P.grass, rr(0.85, 1.1))); if (R() < 0.25) x += R() < 0.5 ? -1 : 1; } } }));
+make16('fern', plant(t => { for (let s = 0; s < 3; s++) { const bx = 4 + s * 4; for (let y = 15; y > 3; y--) { t.set(bx, y, P.leafD); const w = Math.floor((15 - y) / 3); if (y % 2 === 0) for (let k = 1; k <= 3 - Math.abs(w - 2); k++) { t.set(bx - k, y - 1, P.leaf); t.set(bx + k, y - 1, P.leafL); } } } }));
+make16('flower', plant(t => {
   const cols = [rgb('#ff6a8a'), rgb('#ffe060'), rgb('#9a7aff'), rgb('#ffffff'), rgb('#ff8a3a')];
   for (let i = 0; i < 3; i++) { const x = ri(3, 12), top = ri(4, 9), c = cols[ri(0, cols.length - 1)]; for (let y = 15; y > top; y--) t.set(x, y, P.grassD); t.set(x, top, mul(c, 0.8)); t.set(x - 1, top, c); t.set(x + 1, top, c); t.set(x, top - 1, c); t.set(x, top + 1, c); t.set(x, top, rgb('#ffd040')); t.set(x + 1, top + 5, P.grass); }
 }));
-make('bush', plant(t => { for (let y = 4; y < 16; y++) for (let x = 1; x < 15; x++) { if (Math.hypot((x - 7.5) / 7, (y - 10) / 6) < 1 && R() > 0.1) t.set(x, y, mul(R() < 0.3 ? P.leafD : P.leaf, rr(0.9, 1.1))); } for (let i = 0; i < 7; i++) { const x = ri(3, 12), y = ri(6, 13); t.set(x, y, rgb('#d8304a')); t.set(x + 1, y, rgb('#a0203a')); } }));
-make('glowshroom', plant(t => { for (let s = 0; s < 3; s++) { const x = 3 + s * 4 + ri(-1, 1), h = ri(4, 9); for (let y = 15; y > 15 - h; y--) t.set(x, y, rgb('#cfe8ff')); const cy = 15 - h; for (let k = -2; k <= 2; k++) t.set(x + k, cy, rgb('#5ac8ff')); for (let k = -1; k <= 1; k++) t.set(x + k, cy - 1, rgb('#9ae4ff')); } }));
-make('mushroom', plant(t => { const x = 8; for (let y = 15; y > 10; y--) { t.set(x, y, rgb('#efe4d0')); t.set(x - 1, y, rgb('#e0d4c0')); } for (let k = -4; k <= 3; k++) { t.set(x + k, 10, rgb('#c0302a')); if (Math.abs(k) < 4) t.set(x + k, 9, rgb('#d8403a')); if (Math.abs(k) < 3) t.set(x + k, 8, rgb('#e0504a')); } t.set(x - 2, 9, [255, 255, 255]); t.set(x + 1, 8, [255, 255, 255]); }));
-make('heartroot', plant(t => { for (let y = 2; y < 16; y++) { const x = 8 + Math.round(Math.sin(y * 0.7) * 2); t.set(x, y, rgb('#8a2a3a')); } for (const [cx, cy] of [[6, 6], [10, 9], [7, 12]]) { t.set(cx, cy, rgb('#ff4a5a')); t.set(cx + 1, cy, rgb('#ff4a5a')); t.set(cx, cy + 1, rgb('#d02a3a')); t.set(cx + 1, cy + 1, rgb('#ff8a9a')); } }));
-make('lootnest', plant(t => { for (let y = 9; y < 16; y++) for (let x = 1; x < 15; x++) { const e = Math.abs(x - 7.5) / 7; if (y > 9 + e * 3 && R() > 0.1) t.set(x, y, mul(rgb('#b08a50'), rr(0.7, 1.2))); } t.set(6, 9, rgb('#e8f0ff')); t.set(7, 9, rgb('#e8f0ff')); t.set(9, 9, rgb('#cfe4ff')); t.set(6, 8, rgb('#ffffff')); t.set(9, 8, rgb('#ffffff')); }));
-make('torch', plant(t => { for (let y = 6; y < 16; y++) { t.set(7, y, rgb('#8a5a33')); t.set(8, y, rgb('#6b4428')); } t.set(7, 5, rgb('#ffe9b0')); t.set(8, 5, rgb('#ffd070')); t.set(7, 4, rgb('#ffb040')); t.set(8, 4, rgb('#ff8a2a')); t.set(7, 3, rgb('#ff8a2a')); }));
+make16('bush', plant(t => { for (let y = 4; y < 16; y++) for (let x = 1; x < 15; x++) { if (Math.hypot((x - 7.5) / 7, (y - 10) / 6) < 1 && R() > 0.1) t.set(x, y, mul(R() < 0.3 ? P.leafD : P.leaf, rr(0.9, 1.1))); } for (let i = 0; i < 7; i++) { const x = ri(3, 12), y = ri(6, 13); t.set(x, y, rgb('#d8304a')); t.set(x + 1, y, rgb('#a0203a')); } }));
+make16('glowshroom', plant(t => { for (let s = 0; s < 3; s++) { const x = 3 + s * 4 + ri(-1, 1), h = ri(4, 9); for (let y = 15; y > 15 - h; y--) t.set(x, y, rgb('#cfe8ff')); const cy = 15 - h; for (let k = -2; k <= 2; k++) t.set(x + k, cy, rgb('#5ac8ff')); for (let k = -1; k <= 1; k++) t.set(x + k, cy - 1, rgb('#9ae4ff')); } }));
+make16('mushroom', plant(t => { const x = 8; for (let y = 15; y > 10; y--) { t.set(x, y, rgb('#efe4d0')); t.set(x - 1, y, rgb('#e0d4c0')); } for (let k = -4; k <= 3; k++) { t.set(x + k, 10, rgb('#c0302a')); if (Math.abs(k) < 4) t.set(x + k, 9, rgb('#d8403a')); if (Math.abs(k) < 3) t.set(x + k, 8, rgb('#e0504a')); } t.set(x - 2, 9, [255, 255, 255]); t.set(x + 1, 8, [255, 255, 255]); }));
+make16('heartroot', plant(t => { for (let y = 2; y < 16; y++) { const x = 8 + Math.round(Math.sin(y * 0.7) * 2); t.set(x, y, rgb('#8a2a3a')); } for (const [cx, cy] of [[6, 6], [10, 9], [7, 12]]) { t.set(cx, cy, rgb('#ff4a5a')); t.set(cx + 1, cy, rgb('#ff4a5a')); t.set(cx, cy + 1, rgb('#d02a3a')); t.set(cx + 1, cy + 1, rgb('#ff8a9a')); } }));
+make16('lootnest', plant(t => { for (let y = 9; y < 16; y++) for (let x = 1; x < 15; x++) { const e = Math.abs(x - 7.5) / 7; if (y > 9 + e * 3 && R() > 0.1) t.set(x, y, mul(rgb('#b08a50'), rr(0.7, 1.2))); } t.set(6, 9, rgb('#e8f0ff')); t.set(7, 9, rgb('#e8f0ff')); t.set(9, 9, rgb('#cfe4ff')); t.set(6, 8, rgb('#ffffff')); t.set(9, 8, rgb('#ffffff')); }));
+make16('torch', plant(t => { for (let y = 6; y < 16; y++) { t.set(7, y, rgb('#8a5a33')); t.set(8, y, rgb('#6b4428')); } t.set(7, 5, rgb('#ffe9b0')); t.set(8, 5, rgb('#ffd070')); t.set(7, 4, rgb('#ffb040')); t.set(8, 4, rgb('#ff8a2a')); t.set(7, 3, rgb('#ff8a2a')); }));
 // Risse beim Picken
-for (let s = 0; s < 4; s++) make('crack' + s, t => {
+for (let s = 0; s < 4; s++) make16('crack' + s, t => {
   t.clear(); const r2 = mulberry32(77);
   for (let i = 0; i < 2 + s * 3; i++) { let x = Math.floor(r2() * 16), y = Math.floor(r2() * 16); for (let k = 0; k < 3 + s * 2; k++) { t.set(x, y, [10, 6, 4], 0.75); x += Math.floor(r2() * 3) - 1; y += Math.floor(r2() * 3) - 1; } }
 });
@@ -172,21 +334,22 @@ export function buildAtlasData() {
 }
 
 // Kleines Iso-Würfel-Icon (8x8 → wir zeichnen 16x16 und skalieren) für Items im Inventar
+const IK = TSZ / 16;
 export function blockIcon(tex) {
   const [c, g] = (window.mkCanvas)(16, 16);
   const img = g.createImageData(16, 16);
   const put = (x, y, col, f, a) => { if (x < 0 || y < 0 || x > 15 || y > 15 || a < 0.5) return; const k = (y * 16 + x) * 4; img.data[k] = col[0] * f; img.data[k + 1] = col[1] * f; img.data[k + 2] = col[2] * f; img.data[k + 3] = 255; };
   const top = T3[tex[0]], side = T3[tex[1]];
   if (tex[0] === tex[1] && ['tallgrass', 'flower', 'bush', 'glowshroom', 'heartroot', 'lootnest', 'torch', 'fern', 'mushroom', 'platform'].includes(tex[0])) {
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const p = top.get(x, y); put(x, y, p, 1, p[3]); }
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const p = top.get(x * IK, y * IK); put(x, y, p, 1, p[3]); }
   } else {
     // Oberseite als Raute
     for (let v = 0; v < 16; v++) for (let u = 0; u < 16; u++) {
-      const p = top.get(u, v); const x = Math.round(8 + (u - v) * 0.5), y = Math.round(1 + (u + v) * 0.25);
+      const p = top.get(u * IK, v * IK); const x = Math.round(8 + (u - v) * 0.5), y = Math.round(1 + (u + v) * 0.25);
       put(x, y, p, 1.05, p[3] || 1); put(x - 1, y, p, 1.05, p[3] || 1);
     }
     for (let v = 0; v < 16; v++) for (let u = 0; u < 16; u++) {
-      const p = side.get(u, v);
+      const p = side.get(u * IK, v * IK);
       const yl = Math.round(5 + u * 0.25 + v * 0.5), xl = Math.round(u * 0.5);
       put(xl, yl, p, 0.78, p[3] || 1);
       const xr = Math.round(8 + u * 0.5), yr = Math.round(9 - u * 0.25 + v * 0.5 - 0.5 * 0);
@@ -199,8 +362,8 @@ export function blockIcon(tex) {
 
 // Einzeltextur als Canvas (für Menü-Kulisse)
 export function texCanvas(name) {
-  const t = T3[name], [c, g] = (window.mkCanvas)(16, 16), img = g.createImageData(16, 16);
-  for (let k = 0; k < 256; k++) { img.data[k * 4] = t.d[k * 4]; img.data[k * 4 + 1] = t.d[k * 4 + 1]; img.data[k * 4 + 2] = t.d[k * 4 + 2]; img.data[k * 4 + 3] = t.d[k * 4 + 3] * 255; }
+  const t = T3[name], [c, g] = (window.mkCanvas)(TSZ, TSZ), img = g.createImageData(TSZ, TSZ);
+  for (let k = 0; k < TSZ * TSZ; k++) { img.data[k * 4] = t.d[k * 4]; img.data[k * 4 + 1] = t.d[k * 4 + 1]; img.data[k * 4 + 2] = t.d[k * 4 + 2]; img.data[k * 4 + 3] = t.d[k * 4 + 3] * 255; }
   g.putImageData(img, 0, 0);
   return c;
 }

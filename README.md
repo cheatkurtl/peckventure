@@ -57,20 +57,32 @@ python -m http.server 8765
 
 ## Mehrspieler (3D)
 
-Bis zu 8 Spechte in einer Welt, im selben Netzwerk (LAN/WLAN):
+PC und Handy spielen zusammen, im selben Netzwerk (LAN/WLAN):
 
-1. **Host:** Welt starten, `Esc` drücken, **„Für Freunde öffnen“** wählen. Das Pausemenü zeigt die IP-Adresse an, mit der sich die anderen verbinden. Beim ersten Mal fragt die Windows-Firewall nach – Zugriff im privaten Netzwerk erlauben.
-2. **Mitspieler:** Im Hauptmenü **Mehrspieler** → Namen und IP des Hosts eingeben → **Beitreten**.
+1. **Welt öffnen** (PC oder Handy): Welt starten, Pause, **„Für Freunde öffnen“**. Beim ersten Mal fragt die Windows-Firewall nach – Zugriff im privaten Netzwerk erlauben.
+2. **Beitreten:** Hauptmenü → **Mehrspieler**. Offene Welten und Server im WLAN werden automatisch gesucht und angezeigt – antippen genügt. Alternativ die IP von Hand eingeben.
 3. **Chat:** `T` oder `Enter`.
 
-Geteilt werden die Welt mit allen Blockänderungen (auch gefällte Bäume), Positionen und Ausrüstung der Spechte, Tageszeit und Wetter. Gegner und Bosse laufen bei jedem Spieler für sich. Der Host speichert die Welt.
-Über das Internet geht es, wenn der Host Port `24680` (TCP) im Router freigibt.
+Geteilt werden die Welt mit allen Blockänderungen (auch gefällte Bäume), Positionen und Ausrüstung der Spechte, Tageszeit und Wetter. Gegner und Bosse laufen bei jedem Spieler für sich.
+
+### Eigener Server (läuft dauerhaft)
+
+In der PC-App: **Mehrspieler → Server erstellen**. Der Server bekommt eine neue Welt oder deinen Spielstand und läuft als eigener Hintergrund-Prozess weiter, auch wenn du Peckventure schließt. Er speichert die Welt und den Fortschritt jedes Spielers (Rucksack, Ausrüstung, Bosse) – wer wiederkommt, macht dort weiter. Tag und Wetter laufen auf dem Server weiter.
+Im selben Menü lässt er sich stoppen, neu starten und (Windows/macOS) beim Start des Computers mitstarten.
+
+Für einen Server auf einem anderen Rechner (z. B. Linux): den Ordner `server` aus dem Spielstand-Ordner (`world.json`) kopieren und mit Node starten:
+
+```sh
+cd desktop && npm install && node src/dedicated.js /pfad/zum/server-ordner 24680
+```
+
+Über das Internet geht es, wenn Port `24680` (TCP) im Router freigegeben ist.
 
 ## Android
 
 Im Release liegt `Peckventure-<Version>.apk`. Auf dem Handy herunterladen und öffnen (dafür muss die Installation aus unbekannten Quellen erlaubt sein).
 Steuerung: linker Daumen bewegt (Stick), rechte Bildschirmhälfte wischen schaut sich um, Knöpfe rechts für Flug, Picken, Setzen, Zunge (Q) und Trommeln (F); oben Tasche, Karte und Pause. Die Schnellleiste lässt sich antippen.
-Am Handy kann man einer Mehrspieler-Welt im selben WLAN beitreten (hosten geht nur am PC).
+Am Handy kann man einer Welt im selben WLAN beitreten oder selbst eine öffnen, der PC-Spieler können beitreten.
 Die APK wird bei jedem Release automatisch von GitHub Actions gebaut (`.github/workflows/android.yml`, Projekt in `mobile/`).
 
 ## Updates
