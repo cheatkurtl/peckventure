@@ -27,7 +27,7 @@ const Launcher = {
     Main.cursor = spriteFromMap(['K.....', 'KK....', 'KWK...', 'KWWK..', 'KWWWK.', 'KWWKKK', 'KKWK..', '..KK..'], { K: '#1a0c06', W: '#f3e3c3' });
     Main.readInfo();
     if (window.peckDesktop) { try { Object.assign(this.cfg, await window.peckDesktop.getCfg()); } catch (e) {} }
-    this.checkUpdate();
+    if (this.cfg.updates !== false) this.checkUpdate(); else this.upd = { state: 'off' };
     Snd.setTrack('menu');
     let last = performance.now(), acc = 0;
     const loop = now => {
@@ -83,9 +83,17 @@ const Launcher = {
     text('Musik', rx + 10, ry + 49, '#a8937a'); opts.music = UI.slider(rx + 70, ry + 51, 90, opts.music, 'lm');
     text('Effekte', rx + 10, ry + 65, '#a8937a'); opts.sfx = UI.slider(rx + 70, ry + 67, 90, opts.sfx, 'ls');
     Snd.applyVol();
-    if (UI.btn(rx + 10, ry + 84, rw - 20, 13, 'Spielstand-Ordner öffnen') && window.peckDesktop) window.peckDesktop.openSaves();
+    // Update-Prüfung (fragt nur GitHub nach der neuesten Version) - abschaltbar
+    const autoUpd = this.cfg.updates !== false;
+    text('Updates', rx + 10, ry + 84, '#a8937a');
+    if (UI.btn(rx + 70, ry + 81, 90, 13, autoUpd ? 'Automatisch' : 'Aus')) {
+      this.cfg.updates = !autoUpd;
+      if (window.peckDesktop && window.peckDesktop.setCfg) window.peckDesktop.setCfg({ updates: this.cfg.updates });
+      if (this.cfg.updates) this.checkUpdate(); else this.upd = { state: 'off' };
+    }
+    if (UI.btn(rx + 10, ry + 98, rw - 20, 13, 'Spielstand-Ordner öffnen') && window.peckDesktop) window.peckDesktop.openSaves();
     const info = Main.info;
-    text(info ? 'Spielstand: Tag ' + info.day + ' · Bosse ' + info.bosses + '/4' : 'Noch kein Spielstand', rx + rw / 2, ry + 108, info ? '#9ee07a' : '#7a6a58', 1, 1);
+    text(info ? 'Spielstand: Tag ' + info.day + ' · Bosse ' + info.bosses + '/4' : 'Noch kein Spielstand', rx + rw / 2, ry + 117, info ? '#9ee07a' : '#7a6a58', 1, 1);
 
     // Großer Spielen-Knopf
     const bw = rw, bh = 34, bx = rx, by = VH - bh - 26;
@@ -110,6 +118,7 @@ const Launcher = {
     const D = window.peckDesktop;
     if (!D || !D.checkUpdate) return;
     try { this.version = await D.version(); } catch (e) {}
+    if (this.upd && this.upd.state === 'checking') return;
     this.upd = { state: 'checking' };
     if (D.onUpdateProgress) D.onUpdateProgress(p => { if (this.upd) this.upd.prog = p; });
     const r = await D.checkUpdate();
@@ -128,6 +137,7 @@ const Launcher = {
   drawUpdate(x, y, w) {
     const u = this.upd;
     if (!u) return;
+    if (u.state === 'off') { if (UI.btn(x + 30, y - 3, w - 60, 13, 'Jetzt nach Updates suchen')) this.checkUpdate(); return; }
     if (u.state === 'checking') { text('Suche nach Updates...', x + w / 2, y, '#a8937a', 1, 1); return; }
     if (u.state === 'current') { text('Peckventure ist aktuell', x + w / 2, y, '#9ee07a', 1, 1); return; }
     if (u.state === 'offline') { text('Update-Prüfung nicht möglich (offline?)', x + w / 2, y, '#7a6a58', 1, 1); return; }

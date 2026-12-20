@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorlage für die SignPath-Artefakt-Konfiguration: das GitHub-Artefakt ist ein ZIP
+     mit Installer und portabler EXE; beide werden signiert. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Peckventure-Setup-*.exe" product-name="Peckventure">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="Peckventure-*-portable.exe" product-name="Peckventure">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

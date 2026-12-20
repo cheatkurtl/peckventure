@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('peckDesktop', {
   getCfg: () => ipcRenderer.invoke('cfg:get'),
+  setCfg: c => ipcRenderer.send('cfg:set', c),
   play: cfg => ipcRenderer.send('play', cfg),
   quit: () => ipcRenderer.send('quit'),
   minimize: () => ipcRenderer.send('minimize'),

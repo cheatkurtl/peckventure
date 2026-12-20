@@ -1,0 +1,37 @@
+﻿DATENSCHUTZ
+
+Peckventure sammelt keine persönlichen Daten und enthält keine Werbung, Telemetrie oder Analyse-Dienste.
+Das Spiel baut nur in diesen Fällen Netzwerkverbindungen auf:
+
+1. Update-Prüfung (Launcher, PC): Beim Start fragt der Launcher api.github.com nach der neuesten Version von Peckventure. Dabei werden keine Spieldaten gesendet, GitHub sieht nur die übliche Anfrage (IP-Adresse, Programmversion). Abschaltbar im Launcher unter Einstellungen → Updates: Aus. Ein Update wird nur heruntergeladen, wenn du auf Jetzt aktualisieren klickst.
+2. Mehrspieler (nur wenn du es nutzt): Öffnest du das Mehrspieler-Menü, sucht das Spiel im eigenen lokalen Netzwerk (Port 24680) nach offenen Welten. Beim Spielen werden Spielername, Position, Ausrüstung, Blockänderungen und Chat-Nachrichten an die Mitspieler bzw. den Server übertragen, mit dem du dich verbindest. Ein eigener Server speichert Welt und Spielfortschritt der Spieler auf dem Rechner, auf dem er läuft.
+
+Spielstände werden nur lokal gespeichert.
+
+----------------------------------------
+
+LIZENZ
+
+MIT License
+
+Copyright (c) 2026 cheatkurtl and the Peckventure contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Verwendete Bibliotheken: three.js, Electron, ws, Capacitor (jeweils MIT-Lizenz).

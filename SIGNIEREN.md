@@ -16,10 +16,34 @@ Play Protect fragt bei Apps nach, die es noch nicht kennt. Das lässt sich nicht
 - **Android-Entwickler-Verifizierung** in der Android Developer Console: Konto verifizieren und den Paketnamen `de.peckventure.game` mit dem Fingerabdruck oben registrieren.
   Ab 30.09.2026 ist das in Brasilien, Indonesien, Singapur und Thailand Pflicht, ab 2027 weltweit. Sonst lassen sich APKs auf zertifizierten Geräten nur noch über einen erweiterten Ablauf oder ADB installieren.
 
-## Windows
+## Windows: kostenlose Signatur über SignPath (Open Source)
 
-Ohne Signatur zeigt Windows „Der Computer wurde durch Windows geschützt“ (SmartScreen) und „Unbekannter Herausgeber“.
-Das Build-Skript signiert automatisch, sobald ein Zertifikat hinterlegt ist:
+Peckventure steht unter der MIT-Lizenz. Die Windows-Dateien baut GitHub Actions direkt aus dem Repository (`.github/workflows/desktop.yml`).
+Solange SignPath nicht eingerichtet ist, kommen sie unsigniert ins Release. Sobald es eingerichtet ist, werden sie automatisch signiert.
+
+### Was du einmalig tun musst
+
+1. **Zwei-Faktor-Anmeldung bei GitHub einschalten** (Settings → Password and authentication). SignPath verlangt das für alle im Team.
+2. **Bei SignPath bewerben:** https://signpath.org/apply. Das Projekt muss dafür veröffentlicht, gepflegt und beschrieben sein (README und Releases sind da).
+   SignPath prüft jedes Projekt selbst und kann ablehnen. Eine feste Mindestzahl an Sternen oder ein Mindestalter gibt es laut den Bedingungen nicht.
+3. Nach der Zusage im SignPath-Konto:
+   - ein **Projekt** anlegen (Slug z. B. `peckventure`) und das GitHub-Repository als „Trusted Build System“ verbinden,
+   - eine **Signing Policy** anlegen (z. B. `release-signing`, mit Freigabe durch dich),
+   - als **Artefakt-Konfiguration** den Inhalt von [`.signpath/artifact-configuration.xml`](.signpath/artifact-configuration.xml) einfügen,
+   - einen **API-Token** mit Submitter-Rechten erzeugen.
+4. Im GitHub-Repo unter *Settings → Secrets and variables → Actions* eintragen:
+   - Secret `SIGNPATH_API_TOKEN`: der API-Token
+   - Variablen `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG` und optional `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG`
+
+### Neue Version veröffentlichen
+
+Release auf GitHub erstellen (Tag z. B. `v2.3.0`). Dann bauen die Workflows automatisch:
+- Windows (`desktop.yml`): bauen, bei SignPath einreichen. Du gibst die Signatur bei SignPath frei, dann wird sie an das Release gehängt.
+- Linux (`desktop.yml`) und Android (`android.yml`).
+
+### Alternativ: gekauftes Zertifikat
+
+Das lokale Build-Skript signiert auch mit einem eigenen Zertifikat:
 
 ```sh
 export CSC_LINK=/pfad/zum/zertifikat.pfx
@@ -27,11 +51,4 @@ export CSC_KEY_PASSWORD=...
 sh desktop/scripts/release.sh
 ```
 
-Woher das Zertifikat kommt (alle Wege brauchen eine Identitätsprüfung):
-
-- **OV-Code-Signing-Zertifikat** einer Zertifizierungsstelle (z. B. SSL.com, Sectigo, DigiCert): etwa 130–300 US-Dollar im Jahr, auch für Privatpersonen.
-- **Azure Artifact Signing** (früher Trusted Signing): etwa 10 US-Dollar im Monat. Für Privatpersonen bisher nur in den USA und Kanada, für Firmen auch in der EU.
-  electron-builder unterstützt das über `win.azureSignOptions`.
-- **SignPath Foundation**: kostenlos für Open-Source-Projekte. Voraussetzungen sind eine OSI-Lizenz im Repo, Builds direkt in GitHub Actions und ein Abschnitt zur Code-Signing-Richtlinie im README.
-
-Hinweis: Auch signierte Programme bekommen das SmartScreen-Vertrauen erst nach und nach, wenn viele Leute sie herunterladen. Ein EV-Zertifikat überspringt das seit 2024 nicht mehr.
+Hinweis: Auch signierte Programme bekommen das SmartScreen-Vertrauen erst nach und nach, wenn viele Leute sie herunterladen.

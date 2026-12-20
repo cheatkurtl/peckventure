@@ -1,0 +1,109 @@
+# Baut die PC-Version direkt aus dem Repository (Windows + Linux) und hängt sie an das Release.
+# Windows-Dateien werden über SignPath signiert, sobald SignPath eingerichtet ist
+# (Secret SIGNPATH_API_TOKEN + Variablen SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,
+#  SIGNPATH_SIGNING_POLICY_SLUG, optional SIGNPATH_ARTIFACT_CONFIGURATION_SLUG). Siehe SIGNIEREN.md.
+name: PC-Version
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag (z. B. v2.3.0) oder Branch (main = nur Test-Build)'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      SIGNPATH_ON: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Windows-Installer bauen
+        shell: bash
+        run: |
+          node desktop/scripts/copy-game.js
+          cd desktop
+          npm ci --no-audit --no-fund
+          npx electron-builder --win nsis portable --x64 --publish never
+          mkdir -p ../out-unsigned
+          cp dist/Peckventure-Setup-*.exe dist/Peckventure-*-portable.exe ../out-unsigned/
+          ls -la ../out-unsigned
+
+      - name: Unsignierte Dateien ablegen
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned
+          path: out-unsigned/*.exe
+
+      - name: Bei SignPath signieren lassen
+        if: env.SIGNPATH_ON == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 86400
+          output-artifact-directory: out-signed
+
+      - name: An das Release hängen
+        if: startsWith(env.TAG, 'v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DIR=out-unsigned
+          if [ "$SIGNPATH_ON" = "true" ]; then DIR=out-signed; fi
+          ls -la $DIR
+          gh release upload "$TAG" $DIR/*.exe --clobber
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Linux-Paket bauen
+        run: |
+          node desktop/scripts/copy-game.js
+          cd desktop
+          npm ci --no-audit --no-fund
+          npx electron-builder --linux dir --x64 --publish never
+          python3 scripts/pack-linux.py dist/linux-unpacked ../out/Peckventure-Linux-Installer.tar.gz .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: out/*.tar.gz
+
+      - name: An das Release hängen
+        if: startsWith(env.TAG, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" out/Peckventure-Linux-Installer.tar.gz --clobber

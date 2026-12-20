@@ -16,5 +16,6 @@
     "@capacitor/cli": "^7.4.0",
     "esbuild": "^0.28.2",
     "ws": "^8.23.4"
-  }
+  },
+  "license": "MIT"
 }

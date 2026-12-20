@@ -85,6 +85,20 @@ Steuerung: linker Daumen bewegt (Stick), rechte Bildschirmhälfte wischen schaut
 Am Handy kann man einer Welt im selben WLAN beitreten oder selbst eine öffnen, der PC-Spieler können beitreten.
 Die APK wird bei jedem Release automatisch von GitHub Actions gebaut (`.github/workflows/android.yml`, Projekt in `mobile/`).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+- Committers and reviewers: [cheatkurtl](https://github.com/cheatkurtl) (Maintainer)
+- Approvers: [cheatkurtl](https://github.com/cheatkurtl) (Maintainer)
+- Signiert werden nur Windows-Dateien, die GitHub Actions direkt aus diesem Repository baut (`.github/workflows/desktop.yml`); jede Signatur wird einzeln freigegeben.
+
+Privacy policy: siehe [PRIVACY.md](PRIVACY.md). Peckventure überträgt keine Daten an andere Systeme, außer für die abschaltbare Update-Prüfung bei GitHub und für Mehrspieler, wenn du es selbst nutzt.
+
+## Lizenz
+
+[MIT](LICENSE). Verwendete Bibliotheken: three.js, Electron, ws, Capacitor (alle MIT).
+
 ## Signaturen
 
 Siehe [SIGNIEREN.md](SIGNIEREN.md): Die APK ist fest signiert, für Windows ist der Build auf ein Code-Signing-Zertifikat vorbereitet.

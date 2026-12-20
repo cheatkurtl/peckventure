@@ -4,7 +4,7 @@
   "version": "2.2.0",
   "description": "Peckventure - ein 2D-Open-World-Spiel, in dem du einen Specht spielst.",
   "author": "Peckventure",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "src/main.js",
   "scripts": {
     "copy-game": "node scripts/copy-game.js",
@@ -15,7 +15,7 @@
   "build": {
     "appId": "de.peckventure.game",
     "productName": "Peckventure",
-    "copyright": "Peckventure",
+    "copyright": "Copyright (c) 2026 cheatkurtl and the Peckventure contributors (MIT)",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -47,7 +47,8 @@
       "uninstallerIcon": "build/icon.ico",
       "uninstallDisplayName": "Peckventure",
       "language": "1031",
-      "artifactName": "Peckventure-Setup-${version}.${ext}"
+      "artifactName": "Peckventure-Setup-${version}.${ext}",
+      "license": "build/installer-info.txt"
     },
     "portable": {
       "artifactName": "Peckventure-${version}-portable.${ext}"

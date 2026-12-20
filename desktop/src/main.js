@@ -9,7 +9,7 @@ const fs = require('fs');
 const ICON = path.join(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 const PRELOAD = path.join(__dirname, 'preload.js');
 const GAME = f => path.join(__dirname, '..', 'game', f);
-const DEFAULTS = { fullscreen: true, width: 1280, height: 720, mode: '3d' };
+const DEFAULTS = { fullscreen: true, width: 1280, height: 720, mode: '3d', updates: true };
 
 const cfgFile = () => path.join(app.getPath('userData'), 'launcher.json');
 function loadCfg() {
@@ -56,6 +56,7 @@ function startGame(c) {
 
 ipcMain.handle('cfg:get', () => loadCfg());
 ipcMain.on('play', (e, c) => startGame(c));
+ipcMain.on('cfg:set', (e, c) => saveCfg(Object.assign(loadCfg(), c)));
 ipcMain.on('quit', () => { if (game) game.close(); else app.quit(); });
 ipcMain.on('minimize', () => { if (launcher) launcher.minimize(); });
 ipcMain.on('open-saves', () => shell.openPath(app.getPath('userData')));
