@@ -14,7 +14,9 @@ import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respa
 import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, projsUpdate, drumShock, hurtEnemy, NPC, removeEnemy } from './enemies.js';
 import { trySummon, BOSS_INFO } from './bosses.js';
 import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
-import { Menu3D } from './menu.js';
+import { Menu3D, refreshMenuTextures } from './menu.js';
+import { TexPacks, makeTemplate, sheetToTextures, imageToTexture } from './texpacks.js';
+import { SHADER_PACKS, ShaderPacks } from './shaderpacks.js';
 import { MP, MP_PORT, LanScan } from './mp.js';
 import { Debug, Commands, takeScreenshot, setMode, allItems } from './sandbox.js';
 
@@ -49,7 +51,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -351,6 +353,10 @@ export const Main = {
     const bg = this.makeMenuBg(); Menu3D.scene.background = bg;
     this.menuPass();
     await DB.open();
+    // Texturpakete und Shader vom letzten Mal
+    try { const cp = await DB.get('texpacks'); if (Array.isArray(cp)) TexPacks.custom = cp; } catch (e) {}
+    if (opts.texpack && opts.texpack !== 'standard') { TexPacks.apply(opts.texpack); refreshMenuTextures(); }
+    if (opts.shaderpack && opts.shaderpack !== 'standard') ShaderPacks.apply(opts.shaderpack);
     this.info = await DB.get('info');
     this.hasSave = !!this.info;
     this.tip = pick(TIPS);
@@ -897,8 +903,9 @@ export const Main = {
     ctx.fillStyle = 'rgba(10,6,4,0.55)'; ctx.fillRect(0, 0, VW, VH);
     if (this.pauseScreen === 'controls') { if (this.drawControls()) this.pauseScreen = 'main'; return; }
     if (this.pauseScreen === 'options') { if (this.drawOptions()) this.pauseScreen = 'main'; return; }
+    if (this.pauseScreen === 'packs') { if (this.drawPacks()) this.pauseScreen = 'main'; return; }
     if (this.pauseScreen === 'ach') { if (this.drawAch()) this.pauseScreen = 'main'; return; }
-    const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }]];
+    const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Texturen & Shader', () => { this.pauseScreen = 'packs'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }]];
     if (MP.on && !MP.isHost) { if (MP.dedicated) items.push(['Speichern', () => this.save()]); items.push(['Welt verlassen', () => this.toMenu()]); }
     else {
       if (HostNet.can() && !MP.on) items.push(['Für Freunde öffnen', () => { this.openToFriends(); this.paused = false; this.lock(); }]);
@@ -939,6 +946,83 @@ export const Main = {
     UI.panel(x, y, w, h, 'Steuerung');
     rows.forEach(([k, d], i) => { text(k, x + 12, y + 12 + i * 11, COL.gold, 1, 0); text(d, x + 100, y + 12 + i * 11, COL.ink, 1, 0); });
     return UI.btn(x + w / 2 - 40, y + h - 22, 80, 15, 'Zurück') || kp.Escape;
+  },
+  // ---------- Texturpakete & Shader ----------
+  drawPacks() {
+    const w = Math.min(470, VW - 12), h = Math.min(VH - 16, 262), x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    if (this.state === 'game') { ctx.fillStyle = 'rgba(10,6,4,0.25)'; ctx.fillRect(0, 0, VW, VH); }
+    UI.panel(x, y, w, h, 'Texturen & Shader');
+    const tab = this.packTab || 'tex';
+    if (UI.btn(x + 10, y + 8, 110, 14, 'Texturpakete')) { this.packTab = 'tex'; this.packScroll = 0; }
+    if (UI.btn(x + 124, y + 8, 110, 14, 'Shader')) { this.packTab = 'sh'; this.packScroll = 0; }
+    ctx.fillStyle = '#ffd76a'; ctx.fillRect(tab === 'tex' ? x + 10 : x + 124, y + 23, 110, 2);
+    const list = tab === 'tex' ? TexPacks.all() : SHADER_PACKS, cur = tab === 'tex' ? TexPacks.cur : ShaderPacks.cur;
+    text(list.length + (tab === 'tex' ? ' Pakete' : ' Shader') + ' · Klick = sofort anwenden', x + w - 10, y + 12, COL.dim, 1, 2);
+    const rh = 22, top = y + 30, bottom = y + h - 26, vis = Math.max(1, Math.floor((bottom - top) / rh));
+    const maxS = Math.max(0, list.length - vis);
+    if (UI.inRect(x, top, w, bottom - top) && mouse.wheel) { this.packScroll = clamp((this.packScroll || 0) + Math.sign(mouse.wheel), 0, maxS); mouse.wheel = 0; }
+    this.packScroll = clamp(this.packScroll || 0, 0, maxS);
+    const rw = w - 22;
+    for (let k = 0; k < vis && k + this.packScroll < list.length; k++) {
+      const p = list[k + this.packScroll], rx = x + 8, ry = top + k * rh, on = p.id === cur, hov = UI.inRect(rx, ry, rw, rh - 2);
+      ctx.fillStyle = on ? '#5a3c22' : hov ? '#3e2a1c' : k % 2 ? 'rgba(0,0,0,0.14)' : 'rgba(0,0,0,0)'; ctx.fillRect(rx, ry, rw, rh - 2);
+      if (on) { ctx.fillStyle = COL.gold; ctx.fillRect(rx, ry, 2, rh - 2); }
+      let tx = rx + 8;
+      if (tab === 'tex') { ctx.imageSmoothingEnabled = false; ctx.drawImage(TexPacks.preview(p.id), rx + 6, ry + 2, 64, 16); tx = rx + 76; }
+      else { for (let i = 0; i < 3; i++) { ctx.fillStyle = i < (p.cost || 0) ? (p.cost >= 3 ? '#ff8a6a' : p.cost === 2 ? '#ffd76a' : '#9ee07a') : '#2a1a10'; ctx.fillRect(rx + 6 + i * 5, ry + 13, 4, 4); } tx = rx + 26; }
+      text(p.n, tx, ry + 3, on ? COL.gold : COL.ink, 1, 0);
+      text(p.d, tx, ry + 12, COL.dim, 1, 0);
+      if (p.custom && UI.btn(rx + rw - 18, ry + 3, 14, 14, 'x')) { this.deleteTexPack(p.id); return false; }
+      else if (hov && mouse.lp && !on) {
+        Snd.play('ui');
+        if (tab === 'tex') { TexPacks.apply(p.id); refreshMenuTextures(); opts.texpack = p.id; }
+        else { ShaderPacks.apply(p.id); opts.shaderpack = p.id; }
+        saveOpts();
+      }
+    }
+    if (list.length > vis) {
+      const sh = bottom - top - 2, th = Math.max(8, sh * vis / list.length), ty = top + (sh - th) * this.packScroll / maxS;
+      ctx.fillStyle = '#2a1a10'; ctx.fillRect(x + w - 10, top, 3, sh);
+      ctx.fillStyle = COL.wood4; ctx.fillRect(x + w - 10, Math.round(ty), 3, Math.round(th));
+    }
+    const by = y + h - 20;
+    if (tab === 'tex') {
+      if (UI.btn(x + 10, by, 110, 14, 'Eigenes laden')) this.importTexPack();
+      if (UI.btn(x + 124, by, 110, 14, 'Vorlage speichern')) this.exportTexTemplate();
+    } else text('Punkte: Leistungsbedarf', x + 12, by + 4, COL.dim, 1, 0);
+    if (this.packMsg && this.packMsg[2] > Date.now()) text(this.packMsg[0], x + w / 2, by - 9, this.packMsg[1], 1, 1, '#000');
+    return UI.btn(x + w - 90, by, 80, 14, 'Fertig') || kp.Escape;
+  },
+  async importTexPack() {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/png,image/*'; inp.multiple = true;
+    inp.onchange = async () => {
+      const files = [...inp.files]; if (!files.length) return;
+      const stem = f => f.name.replace(/\.[^.]+$/, '');
+      const load = f => new Promise(res => { const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); img.src = URL.createObjectURL(f); });
+      const names = new Set(TEX_NAMES);
+      let tex = {};
+      if (files.length === 1 && !names.has(stem(files[0]))) { const img = await load(files[0]); if (img) tex = sheetToTextures(img); }
+      else for (const f of files) { if (!names.has(stem(f))) continue; const img = await load(f); if (img) tex[stem(f)] = imageToTexture(img); }
+      const n = Object.keys(tex).length;
+      if (!n) { this.packMsg = ['Keine passenden Bilder gefunden (Vorlage oder Texturnamen benutzen)', '#ff8a7a', Date.now() + 5000]; return; }
+      const pack = { id: 'custom_' + Date.now(), n: (files.length === 1 ? stem(files[0]) : 'Eigenes Paket ' + (TexPacks.custom.length + 1)).slice(0, 24), tex };
+      TexPacks.custom.push(pack);
+      await DB.put('texpacks', TexPacks.custom);
+      TexPacks.apply(pack.id); refreshMenuTextures(); opts.texpack = pack.id; saveOpts();
+      this.packMsg = ['"' + pack.n + '" geladen: ' + n + ' Texturen', '#9ee07a', Date.now() + 5000];
+    };
+    inp.click();
+  },
+  async deleteTexPack(id) {
+    TexPacks.custom = TexPacks.custom.filter(c => c.id !== id);
+    await DB.put('texpacks', TexPacks.custom);
+    if (TexPacks.cur === id) { TexPacks.apply('standard'); refreshMenuTextures(); opts.texpack = 'standard'; saveOpts(); }
+  },
+  exportTexTemplate() {
+    const url = makeTemplate().toDataURL('image/png'), name = 'Peckventure-Texturvorlage.png';
+    if (DESKTOP && window.peckDesktop.saveShot) window.peckDesktop.saveShot(name, url).then(r => { this.packMsg = [r && r.ok ? 'Gespeichert in Bilder/Peckventure: ' + name : 'Speichern fehlgeschlagen', r && r.ok ? '#9ee07a' : '#ff8a7a', Date.now() + 6000]; });
+    else { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); this.packMsg = ['Vorlage heruntergeladen: ' + name, '#9ee07a', Date.now() + 5000]; }
   },
   drawOptions() {
     const w = 260, h = 264, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
@@ -1009,6 +1093,7 @@ export const Main = {
     text('Ein Specht-Abenteuer in drei Dimensionen', VW / 2, ly + this.logo.height + 8, '#fff0d0', 1, 1, '#2a140a');
     if (this.screen === 'controls') { if (this.drawControls()) this.screen = 'main'; return; }
     if (this.screen === 'options') { if (this.drawOptions()) this.screen = 'main'; return; }
+    if (this.screen === 'packs') { if (this.drawPacks()) this.screen = 'main'; return; }
     if (this.screen === 'ach') { if (this.drawAch()) this.screen = 'main'; return; }
     if (this.screen === 'mp') { this.drawMPMenu(); return; }
     if (this.screen === 'server') { this.drawServerMenu(); return; }
@@ -1039,6 +1124,7 @@ export const Main = {
     signs.push(['Mehrspieler', null, () => { this.screen = 'mp'; this.mpErr = null; this.scanStarted = false; }]);
     signs.push(['Steuerung', null, () => { this.screen = 'controls'; }]);
     signs.push(['Optionen', null, () => { this.screen = 'options'; }]);
+    signs.push(['Texturen & Shader', TexPacks.get(TexPacks.cur).n + ' · ' + ShaderPacks.get(ShaderPacks.cur).n, () => { this.screen = 'packs'; }]);
     signs.push(['Erfolge', Ach.count() + '/' + ACH3.length, () => { this.screen = 'ach'; }]);
     if (DESKTOP) signs.push(['Beenden', null, () => window.peckDesktop.quit()]);
     let sh = 24, gap = 10;
@@ -1075,6 +1161,6 @@ function T_(id) { return T[id]; }
 const leafCols = {};
 function T3col(id) { return leafCols[id] || (leafCols[id] = T[id].map || '#3f8a2e'); }
 
-window.PeckDbg = { cam, look, UI, NPC, Weather, spawnEnemy, trySummon, MP, TextIn, texCanvas, TEX_NAMES }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
+window.PeckDbg = { cam, look, UI, NPC, Weather, spawnEnemy, trySummon, MP, TextIn, texCanvas, TEX_NAMES, TexPacks, ShaderPacks, SHADER_PACKS, makeTemplate, sheetToTextures }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
 Main.boot();
 void WY; void SEA; void addItem; void countItem; void spawnEnemy; void breakBlock; void BOSS_INFO; void QUESTS; void WATER; void IT; void BEAKS; void ARMORS; void WINGS; void UPG;

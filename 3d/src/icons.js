@@ -7,6 +7,11 @@ import { TEX } from './blocks.js';
 import { blockIcon } from './textures.js';
 
 const cache = {}, texCache = {};
+// nach einem Texturpaket-Wechsel: Block-Icons neu zeichnen
+export function clearBlockIcons() {
+  for (const id in cache) if (IT[id] && IT[id].tile != null) delete cache[id];
+  for (const id in texCache) if (IT[id] && IT[id].tile != null) { texCache[id].dispose(); delete texCache[id]; }
+}
 export function icon(id) {
   if (cache[id]) return cache[id];
   let c;

@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import { texCanvas } from './textures.js';
 import { buildWoodpecker } from './models.js';
 
-function tex(name) { const t = new THREE.CanvasTexture(texCanvas(name)); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t; }
+const menuTex = [];
+function tex(name) { const t = new THREE.CanvasTexture(texCanvas(name)); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; menuTex.push([t, name]); return t; }
+// Texturpaket gewechselt: Menü-Szene neu bemalen
+export function refreshMenuTextures() { for (const [t, name] of menuTex) { t.image = texCanvas(name); t.needsUpdate = true; } }
 
 export const Menu3D = {
   scene: null, t: 0, pecker: null,

@@ -25,6 +25,56 @@ const GradeShader = {
     gl_FragColor = c;
   }`,
 };
+// Shader-Pakete: Bildlook nach der Farbumwandlung (Werte 0..1)
+const LookShader = {
+  uniforms: {
+    tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 },
+    uSat: { value: 1 }, uCon: { value: 1 }, uBri: { value: 1 }, uGamma: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uLift: { value: new THREE.Vector3(0, 0, 0) },
+    uPoster: { value: 0 }, uGrain: { value: 0 }, uChroma: { value: 0 }, uPixel: { value: 0 }, uEdge: { value: 0 }, uScan: { value: 0 }, uSepia: { value: 0 },
+    uSharp: { value: 0 }, uLetter: { value: 0 }, uMode: { value: 0 }, uWaveUV: { value: 0 }, uFade: { value: 0 }, uVig: { value: 0 }, uSplit: { value: 0 },
+  },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uTime;
+  uniform float uSat, uCon, uBri, uGamma, uPoster, uGrain, uChroma, uPixel, uEdge, uScan, uSepia, uSharp, uLetter, uMode, uWaveUV, uFade, uVig, uSplit;
+  uniform vec3 uTint, uLift; varying vec2 vUv;
+  const vec3 LW = vec3(0.299, 0.587, 0.114);
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  vec3 samp(vec2 uv) { return texture2D(tDiffuse, uv).rgb; }
+  void main() {
+    vec2 uv = vUv;
+    if (uWaveUV > 0.0) uv += vec2(sin(uv.y * 28.0 + uTime * 2.0), cos(uv.x * 22.0 + uTime * 1.7)) * 0.0025 * uWaveUV;
+    if (uPixel > 1.0) { vec2 px = uPixel / uRes; uv = (floor(uv / px) + 0.5) * px; }
+    vec3 c;
+    if (uChroma > 0.0) { vec2 o = (uv - 0.5) * uChroma * 0.012; c = vec3(samp(uv + o).r, samp(uv).g, samp(uv - o).b); } else c = samp(uv);
+    vec2 tx = 1.0 / uRes;
+    if (uSharp > 0.0) { vec3 b = (samp(uv + vec2(tx.x, 0.0)) + samp(uv - vec2(tx.x, 0.0)) + samp(uv + vec2(0.0, tx.y)) + samp(uv - vec2(0.0, tx.y))) * 0.25; c += (c - b) * uSharp; }
+    if (uEdge > 0.0) {
+      float l0 = dot(c, LW), lx = dot(samp(uv + vec2(tx.x, 0.0)), LW), ly = dot(samp(uv + vec2(0.0, tx.y)), LW);
+      c *= 1.0 - smoothstep(0.1, 0.28, abs(l0 - lx) + abs(l0 - ly)) * uEdge;
+    }
+    c *= uBri;
+    c = (c - 0.5) * uCon + 0.5;
+    float L = dot(c, LW);
+    c = mix(vec3(L), c, uSat);
+    if (uSplit > 0.0) c += mix(vec3(-0.04, 0.0, 0.06), vec3(0.06, 0.02, -0.05), smoothstep(0.2, 0.8, L)) * uSplit;
+    c *= uTint;
+    c += uLift * (1.0 - c);
+    c = pow(max(c, 0.0), vec3(1.0 / uGamma));
+    if (uSepia > 0.0) { vec3 sp = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131))); c = mix(c, sp, uSepia); }
+    L = dot(c, LW);
+    if (uMode > 0.5 && uMode < 1.5) { float t = clamp(L * 1.25, 0.0, 1.0); c = mix(mix(vec3(0.05, 0.0, 0.28), vec3(0.85, 0.1, 0.35), smoothstep(0.0, 0.45, t)), vec3(1.0, 0.92, 0.25), smoothstep(0.45, 1.0, t)); }
+    else if (uMode > 1.5 && uMode < 2.5) { c = vec3(0.15, 1.0, 0.3) * (L * 1.7 + 0.04); }
+    else if (uMode > 2.5) { c = vec3(L * 0.25, L * 0.55, L * 1.1) + vec3(0.0, 0.05, 0.12); }
+    if (uPoster > 1.0) c = floor(c * uPoster + 0.5) / uPoster;
+    if (uFade > 0.0) c = mix(c, vec3(0.32, 0.3, 0.27) + c * 0.62, uFade);
+    vec2 d = vUv - 0.5;
+    if (uVig > 0.0) c *= mix(1.0, clamp(1.0 - dot(d, d) * 2.4, 0.0, 1.0), uVig);
+    if (uScan > 0.0) c *= 1.0 - uScan * 0.35 * (0.5 + 0.5 * sin(vUv.y * uRes.y * 1.5708));
+    if (uGrain > 0.0) c += (hash(vUv * uRes + fract(uTime * 7.31) * 113.0) - 0.5) * uGrain * 0.22;
+    if (uLetter > 0.0 && abs(vUv.y - 0.5) > 0.5 - uLetter) c = vec3(0.0);
+    gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+  }`,
+};
 import { World, WX, WY, WZ, CS, NCX, NCY, NCZ } from './world.js';
 import { buildSection } from './mesher.js';
 import { SunInfo } from './models.js';
@@ -36,6 +86,7 @@ const TERRAIN_VS = /* glsl */`
 in vec4 aL;
 in vec2 aS;
 uniform float uTime;
+uniform float uWave;
 out vec2 vUv;
 flat out float vLayer;
 out float vSky; out float vBlk; out float vAO; out float vShade;
@@ -49,15 +100,15 @@ void main() {
   float wind = mod(fl, 2.0);
   float leaf = step(3.5, fl);
   #ifdef WATER
-    p.y += (sin(uTime * 1.6 + p.x * 0.9 + p.z * 0.6) * 0.04 + sin(uTime * 2.3 - p.z * 1.3) * 0.025) * step(0.5, fract(p0.y));
+    p.y += (sin(uTime * 1.6 + p.x * 0.9 + p.z * 0.6) * 0.04 + sin(uTime * 2.3 - p.z * 1.3) * 0.025) * step(0.5, fract(p0.y)) * uWave;
   #endif
   if (wind > 0.5) {
     float s = sin(uTime * 2.1 + p.x * 0.8 + p.z * 0.55) + sin(uTime * 3.3 + p.z * 1.1) * 0.4;
-    p.x += s * 0.07 * uv.y; p.z += s * 0.05 * uv.y;
+    p.x += s * 0.07 * uv.y * uWave; p.z += s * 0.05 * uv.y * uWave;
   }
   if (leaf > 0.5) {
-    p.x += sin(uTime * 1.3 + p.y * 0.7 + p.z * 0.4) * 0.035;
-    p.z += cos(uTime * 1.1 + p.x * 0.6) * 0.03;
+    p.x += sin(uTime * 1.3 + p.y * 0.7 + p.z * 0.4) * 0.035 * uWave;
+    p.z += cos(uTime * 1.1 + p.x * 0.6) * 0.03 * uWave;
   }
   vUv = uv; vLayer = aL.x; vSky = aL.y * (1.0 / 255.0); vBlk = aL.z * (1.0 / 255.0); vAO = aL.w * (1.0 / 255.0); vShade = aS.x * (1.0 / 255.0); vFlags = fl;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -207,7 +258,7 @@ export const R = {
     this.uniforms = {
       uTex: { value: tex }, uTime: { value: 0 }, uSkyCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.1, 0.1, 0.12) },
       uTorch: { value: new THREE.Color(1.3, 0.82, 0.45) }, uFogCol: { value: new THREE.Color(0.6, 0.75, 0.9) }, uFogFar: { value: 100 },
-      uUnder: { value: 0 }, uFlash: { value: 0 },
+      uUnder: { value: 0 }, uFlash: { value: 0 }, uWave: { value: 1 },
       uShadowMap: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) },
     };
     // Schattenkarte: Gelände aus Sonnenrichtung in eine Tiefentextur
@@ -241,14 +292,21 @@ export const R = {
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
+    this.look = new ShaderPass(LookShader);
+    this.look.enabled = false;
+    this.composer.addPass(this.look);
+    this.pack = { fog: 1, shadows: false, exposure: 1, bloom: null };
     this.applyOpts();
     addEventListener('resize', () => this.resize());
   },
   applyOpts() {
     this.rd = opts.rd3 || 96;
-    this.uniforms.uFogFar.value = this.rd * 0.92;
+    this.uniforms.uFogFar.value = this.rd * 0.92 * (this.pack ? this.pack.fog : 1);
     this.camera.far = Math.max(600, this.rd * 3); this.camera.fov = opts.fov3 || 72; this.camera.updateProjectionMatrix();
-    this.bloom.enabled = opts.bloom3 !== false;
+    this.bloom.enabled = opts.bloom3 !== false && !(this.pack && this.pack.bloom && this.pack.bloom[0] <= 0);
+    const bl = this.pack && this.pack.bloom || [0.38, 0.45, 1.05];
+    this.bloom.strength = bl[0]; this.bloom.radius = bl[1]; this.bloom.threshold = bl[2];
+    this.renderer.toneMappingExposure = this.pack ? this.pack.exposure : 1;
     this.applyScale();
     // Spirale der Chunk-Säulen sortiert nach Entfernung
     const rc = Math.ceil(this.rd / CS) + 1;
@@ -278,6 +336,7 @@ export const R = {
     if (!this.renderer) return;
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.composer.setSize(innerWidth, innerHeight);
+    if (this.look) { const v = new THREE.Vector2(); this.renderer.getDrawingBufferSize(v); this.look.uniforms.uRes.value.copy(v); }
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
   },
   buildClouds() {
@@ -395,7 +454,7 @@ export const R = {
   },
   _sv: new THREE.Vector3(), _sp: new THREE.Vector3(), _bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
   renderShadows(camPos) {
-    const sd = this.skyU.uSunDir.value, on = opts.shadows3 === true && sd.y > 0.06 ? this.shadowStrength : 0;
+    const sd = this.skyU.uSunDir.value, on = (opts.shadows3 === true || this.pack.shadows) && sd.y > 0.06 ? this.shadowStrength : 0;
     this.uniforms.uShadowOn.value = on;
     SunInfo.on = on; SunInfo.x = sd.x; SunInfo.y = sd.y; SunInfo.z = sd.z;
     if (on <= 0.01) return;
@@ -428,7 +487,7 @@ export const R = {
     this._lastSC = (this._lastSC || new THREE.Vector3()).copy(camPos);
   },
   render(dt, camPos) {
-    this.uniforms.uTime.value += dt; this.skyU.uTime.value = this.uniforms.uTime.value;
+    this.uniforms.uTime.value += dt; this.skyU.uTime.value = this.uniforms.uTime.value; if (this.look) this.look.uniforms.uTime.value = this.uniforms.uTime.value;
     // Fackeln flackern leicht
     const tt = this.uniforms.uTime.value, fl = 0.95 + Math.sin(tt * 9.1) * 0.02 + Math.sin(tt * 23.7) * 0.015 + Math.sin(tt * 4.3) * 0.015;
     this.uniforms.uTorch.value.setRGB(1.3 * fl, 0.82 * fl, 0.45 * fl);

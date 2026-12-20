@@ -80,6 +80,21 @@ Im Kreativmodus bist du unverwundbar, kannst fliegen, baust Blöcke sofort ab, B
 
 Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Auf einem Dauerserver steuert der Server Zeit, Wetter und Gegner.
 
+## Texturpakete und Shader (3D)
+
+Im Hauptmenü und im Pausenmenü unter **Texturen & Shader**. Ein Klick wendet ein Paket sofort an, auch mitten im Spiel.
+
+- **25 Texturpakete:** Standard, Klassisch 16, Retro 8, Mini 4, Glatt, Comic, Pastell, Lebendig, Dunkelwald, Herbstzauber, Winterwelt, Wüstensand, Kirschblüte, Fremder Planet, Neon, Schwarz-Weiß, Sepia, Taschenkonsole, 8-Bit-Palette, Aquarell, Mosaik, Bauplan, Rau, Goldschmied, Mitternacht.
+- **25 Shader:** Standard, Schlicht (am schnellsten), Ultra (mit Schatten), Lebendig, Kino, Goldene Stunde, Mondlicht, Schwarz-Weiß, Film noir, Sepia-Foto, Alter Film, Videokassette, Retro-Pixel, Comic, Traumwelt, Neonnacht, Nebelwald, Hochkontrast, Pastell, Ölgemälde, Wärmebild, Nachtsichtgerät, Tiefsee, Sturm, Gestochen scharf. Die Punkte neben dem Namen zeigen, wie viel Leistung ein Shader braucht.
+
+### Eigene Texturpakete
+
+1. Unter *Texturen & Shader → Vorlage speichern* die Datei `Peckventure-Texturvorlage.png` speichern (PC: Ordner *Bilder\Peckventure*). Sie enthält alle Texturen in einem Raster aus 8 Spalten.
+2. Das Bild in einem Malprogramm bemalen. Es darf auch größer sein (z. B. 64 statt 32 Pixel pro Textur), solange das Raster aus 8 Spalten bleibt.
+3. Mit *Eigenes laden* einlesen. Der Dateiname wird zum Namen des Pakets.
+
+Alternativ lassen sich einzelne PNG-Dateien laden, die wie die Textur heißen (z. B. `grass_top.png`, `stone.png`). Fehlende Texturen bleiben wie im Standard. Eigene Pakete bleiben gespeichert und lassen sich mit dem x wieder löschen.
+
 ## Mehrspieler (3D)
 
 PC und Handy spielen zusammen, im selben Netzwerk (LAN/WLAN):

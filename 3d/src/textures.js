@@ -313,6 +313,10 @@ for (let s = 0; s < 4; s++) make16('crack' + s, t => {
 });
 
 export const TEX_NAMES = Object.keys(T3);
+// Originale für Texturpakete aufheben
+export const TEX_BASE = {};
+TEX_NAMES.forEach(n => { TEX_BASE[n] = T3[n].d.slice(); });
+export function setTexData(name, d) { T3[name].d = d; }
 export const TEX_INDEX = {};
 TEX_NAMES.forEach((n, i) => { TEX_INDEX[n] = i; });
 
