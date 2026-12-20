@@ -66,6 +66,13 @@ Bis zu 8 Spechte in einer Welt, im selben Netzwerk (LAN/WLAN):
 Geteilt werden die Welt mit allen Blockänderungen (auch gefällte Bäume), Positionen und Ausrüstung der Spechte, Tageszeit und Wetter. Gegner und Bosse laufen bei jedem Spieler für sich. Der Host speichert die Welt.
 Über das Internet geht es, wenn der Host Port `24680` (TCP) im Router freigibt.
 
+## Android
+
+Im Release liegt `Peckventure-<Version>.apk`. Auf dem Handy herunterladen und öffnen (dafür muss die Installation aus unbekannten Quellen erlaubt sein).
+Steuerung: linker Daumen bewegt (Stick), rechte Bildschirmhälfte wischen schaut sich um, Knöpfe rechts für Flug, Picken, Setzen, Zunge (Q) und Trommeln (F); oben Tasche, Karte und Pause. Die Schnellleiste lässt sich antippen.
+Am Handy kann man einer Mehrspieler-Welt im selben WLAN beitreten (hosten geht nur am PC).
+Die APK wird bei jedem Release automatisch von GitHub Actions gebaut (`.github/workflows/android.yml`, Projekt in `mobile/`).
+
 ## Updates
 
 Der Launcher prüft beim Start, ob es auf GitHub eine neuere Version gibt, und bietet ein Update an. Unter Windows lädt er den Installer herunter und startet ihn. Unter Linux landet das neue Archiv im Download-Ordner.

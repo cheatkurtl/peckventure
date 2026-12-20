@@ -6,3 +6,6 @@ Downloads-Release/
 .claude/
 *.log
 3d/node_modules/
+mobile/node_modules/
+mobile/www/
+mobile/android/

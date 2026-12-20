@@ -1,0 +1,13 @@
+{
+  "appId": "de.peckventure.game",
+  "appName": "Peckventure",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#120a06"
+  }
+}

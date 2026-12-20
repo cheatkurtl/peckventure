@@ -1,0 +1,81 @@
+# Baut die Android-APK (Capacitor) und hängt sie an das GitHub-Release
+name: Android-APK
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag, an den die APK gehängt wird (z. B. v2.1.1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Web-Dateien und Android-Projekt erzeugen
+        working-directory: mobile
+        run: |
+          npm install --no-audit --no-fund
+          node scripts/prepare-www.js
+          npx cap add android
+          node scripts/patch-android.js "${TAG#v}"
+          npx cap sync android
+
+      - name: App-Symbol einsetzen
+        working-directory: mobile/android/app/src/main/res
+        run: |
+          command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            dir="mipmap-${d%%:*}"; px="${d##*:}"; fg=$((px * 9 / 4))
+            convert "$GITHUB_WORKSPACE/desktop/build/icon.png" -filter point -resize ${px}x${px} "$dir/ic_launcher.png"
+            convert "$GITHUB_WORKSPACE/desktop/build/icon.png" -filter point -resize ${px}x${px} "$dir/ic_launcher_round.png"
+            convert "$GITHUB_WORKSPACE/desktop/build/icon.png" -filter point -resize $((fg * 6 / 10))x$((fg * 6 / 10)) -gravity center -background none -extent ${fg}x${fg} "$dir/ic_launcher_foreground.png"
+          done
+          sed -i 's/#FFFFFF/#2D5A1E/I' values/ic_launcher_background.xml || true
+
+      - name: APK bauen
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: APK signieren
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          IN=mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/zipalign" -f -p 4 "$IN" aligned.apk
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > release.p12
+            "$BT/apksigner" sign --ks release.p12 --ks-type PKCS12 --ks-pass env:KS_PASS --out "Peckventure-${TAG#v}.apk" aligned.apk
+          else
+            echo "::warning::Kein fester Signaturschlüssel hinterlegt - signiere mit einem einmaligen Schlüssel"
+            keytool -genkeypair -keystore tmp.jks -storepass peckventure -keypass peckventure -alias pv -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Peckventure"
+            "$BT/apksigner" sign --ks tmp.jks --ks-pass pass:peckventure --out "Peckventure-${TAG#v}.apk" aligned.apk
+          fi
+          "$BT/apksigner" verify "Peckventure-${TAG#v}.apk"
+
+      - name: An das Release hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "Peckventure-${TAG#v}.apk" --clobber

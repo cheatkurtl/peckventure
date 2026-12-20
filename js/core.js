@@ -19,6 +19,8 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   SCALE = opts.pix || Math.max(2, Math.round(h / 300));
   while (SCALE > 1 && w / SCALE < 400) SCALE--;
+  // kleine Touch-Bildschirme (Handy quer): Oberfläche auf ~270 Pixel Höhe strecken, damit alles lesbar bleibt
+  if (!opts.pix && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && h < 600) SCALE = Math.max(1, Math.min(h / 270, w / 480));
   VW = Math.ceil(w / SCALE); VH = Math.ceil(h / SCALE);
   cv.width = VW; cv.height = VH;
   cv.style.width = (VW * SCALE) + 'px'; cv.style.height = (VH * SCALE) + 'px';

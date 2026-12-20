@@ -26,7 +26,12 @@ const TextIn = {
     ctx.fillStyle = foc ? '#2a1a10' : '#1e130c'; ctx.fillRect(x, y, w, 13);
     if (v) text(v + (foc && (Date.now() >> 9) % 2 ? '_' : ''), x + 4, y + 3, COL.ink, 1, 0);
     else text(foc ? '_' : ph, x + 4, y + 3, '#6a5a48', 1, 0);
-    if (mouse.lp) { if (mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + 13) this.focus(k); else if (foc && k !== 'chat') this.field = null; }
+    if (mouse.lp) {
+      if (mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + 13) {
+        if (Touch.active && typeof prompt === 'function') { mouse.l = false; const r = prompt(ph, v); if (r != null) this.val[k] = r.slice(0, this.max[k] || 24); if (k === 'chat') this.enter = 'chat'; }
+        else this.focus(k);
+      } else if (foc && k !== 'chat') this.field = null;
+    }
   },
 };
 addEventListener('keydown', e => {
@@ -41,7 +46,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.1';
+const VERSION = '2.1.1';
 const DESKTOP = !!window.peckDesktop;
 
 // ---------- IndexedDB ----------
@@ -158,6 +163,113 @@ const Pad = {
   },
 };
 
+// ---------- Touch-Steuerung (Handy/Tablet) ----------
+const IS_MOBILE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const Touch = {
+  active: IS_MOBILE, stick: null, look: null, btns: {}, menuId: null,
+  layout() {
+    const b = (x, y, r, label, k) => ({ x, y, r, label, k });
+    return [
+      b(VW - 32, VH - 42, 19, 'Flug', 'jump'),
+      b(VW - 78, VH - 28, 16, 'Pick', 'peck'),
+      b(VW - 72, VH - 70, 13, 'Setz', 'place'),
+      b(VW - 30, VH - 90, 12, 'Q', 'tongue'),
+      b(VW - 112, VH - 58, 12, 'F', 'drum'),
+    ];
+  },
+  topBtns() { const w = 38, g = 4, n = 3, x0 = Math.round(VW / 2 - (n * w + (n - 1) * g) / 2); return [['Tasche', 'inv'], ['Karte', 'map'], ['Pause', 'pause']].map(([l, k], i) => ({ x: x0 + i * (w + g), y: 3, w, h: 14, label: l, k })); },
+  closeVisible() { return this.active && Main.state === 'game' && !Main.paused && UI.blocking() && !UI.chatOpen; },
+  closeBtn() { return { x: Math.round(VW / 2 - 30), y: 2, w: 60, h: 14 }; },
+  inGame() { return Main.state === 'game' && !Main.paused && !UI.blocking() && !(G.winShown && !G.winAck) && !(G.P && G.P.dead); },
+  pos(t) { const r = cv.getBoundingClientRect(); return [(t.clientX - r.left) / SCALE, (t.clientY - r.top) / SCALE]; },
+  init() {
+    cv.style.touchAction = 'none';
+    const opt = { passive: false };
+    cv.addEventListener('touchstart', e => { e.preventDefault(); this.activate(); for (const t of e.changedTouches) this.start(t); }, opt);
+    cv.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) this.move(t); }, opt);
+    const end = e => { e.preventDefault(); for (const t of e.changedTouches) this.end(t); };
+    cv.addEventListener('touchend', end, opt); cv.addEventListener('touchcancel', end, opt);
+  },
+  activate() {
+    if (!this.active) this.active = true;
+    Main.noLock = true; Snd.unlock();
+  },
+  start(t) {
+    const [x, y] = this.pos(t), id = t.identifier;
+    if (this.closeVisible()) { const c = this.closeBtn(); if (x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h) { kp.Escape = true; return; } }
+    if (!this.inGame()) {
+      // Menüs: Finger wie Maus
+      this.menuId = id; mouse.x = x; mouse.y = y; mouse.l = true; mouse.lp = true;
+      return;
+    }
+    // Knöpfe oben
+    for (const b of this.topBtns()) if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
+      if (b.k === 'inv') kp.Tab = true; else if (b.k === 'map') kp.KeyM = true; else kp.Escape = true;
+      return;
+    }
+    // Schnellleiste antippen
+    const hr = UI.hotbarRect;
+    if (hr && x >= hr[0] && x < hr[0] + hr[2] && y >= hr[1] && y < hr[1] + hr[3]) { G.P.sel = clamp(Math.floor((x - hr[0] - 3) / 20), 0, 9); return; }
+    for (const b of this.layout()) if (Math.hypot(x - b.x, y - b.y) < b.r + 4) { this.press(b.k, true); this.btns[id] = b.k; return; }
+    if (x < VW * 0.42 && !this.stick) { this.stick = { id, ox: x, oy: y, x, y }; return; }
+    if (!this.look) this.look = { id, x, y };
+  },
+  move(t) {
+    const [x, y] = this.pos(t), id = t.identifier;
+    if (this.menuId === id) { mouse.x = x; mouse.y = y; return; }
+    if (this.stick && this.stick.id === id) { this.stick.x = x; this.stick.y = y; this.applyStick(); return; }
+    if (this.look && this.look.id === id) { look.dx += (x - this.look.x) * SCALE * 1.5; look.dy += (y - this.look.y) * SCALE * 1.5; this.look.x = x; this.look.y = y; }
+  },
+  end(t) {
+    const id = t.identifier;
+    if (this.menuId === id) { mouse.l = false; this.menuId = null; return; }
+    if (this.btns[id]) { this.press(this.btns[id], false); delete this.btns[id]; return; }
+    if (this.stick && this.stick.id === id) { this.stick = null; this.applyStick(); return; }
+    if (this.look && this.look.id === id) this.look = null;
+  },
+  applyStick() {
+    const s = this.stick;
+    let dx = 0, dy = 0;
+    if (s) { dx = s.x - s.ox; dy = s.y - s.oy; const l = Math.hypot(dx, dy); if (l > 26) { s.ox = s.x - dx / l * 26; s.oy = s.y - dy / l * 26; } }
+    keys.KeyA = dx < -6; keys.KeyD = dx > 6; keys.KeyW = dy < -6; keys.KeyS = dy > 6;
+  },
+  press(k, on) {
+    if (k === 'jump') { if (on && !keys.Space) kp.Space = true; keys.Space = on; }
+    else if (k === 'peck') { if (on) mouse.lp = true; mouse.l = on; }
+    else if (k === 'place') { if (on) mouse.rp = true; mouse.r = on; }
+    else if (k === 'tongue' && on) kp.KeyQ = true;
+    else if (k === 'drum' && on) kp.KeyF = true;
+  },
+  // nicht mehr im Spiel: gehaltene Eingaben lösen
+  release() {
+    if (!this.stick && !Object.keys(this.btns).length) return;
+    this.stick = null; this.look = null; this.btns = {}; keys.KeyA = keys.KeyD = keys.KeyW = keys.KeyS = keys.Space = false; mouse.l = mouse.r = false;
+  },
+  draw() {
+    if (!this.active) return;
+    if (this.closeVisible()) { const c = this.closeBtn(); ctx.fillStyle = COL.wood0; ctx.fillRect(c.x - 1, c.y - 1, c.w + 2, c.h + 2); ctx.fillStyle = '#8a3a22'; ctx.fillRect(c.x, c.y, c.w, c.h); text('Schließen', c.x + c.w / 2, c.y + 4, '#ffe9c0', 1, 1); }
+    if (!this.inGame()) { this.release(); return; }
+    ctx.save();
+    // Stick
+    const s = this.stick;
+    const bx = s ? s.ox : 46, by = s ? s.oy : VH - 52;
+    ctx.globalAlpha = s ? 0.5 : 0.25; ctx.fillStyle = '#120a06';
+    ctx.beginPath(); ctx.arc(bx, by, 26, 0, 7); ctx.fill();
+    ctx.globalAlpha = s ? 0.85 : 0.4; ctx.fillStyle = '#f3e3c3';
+    ctx.beginPath(); ctx.arc(s ? s.x : bx, s ? s.y : by, 10, 0, 7); ctx.fill();
+    // Knöpfe
+    const held = new Set(Object.values(this.btns));
+    for (const b of this.layout()) {
+      ctx.globalAlpha = held.has(b.k) ? 0.75 : 0.42; ctx.fillStyle = held.has(b.k) ? '#c8761e' : '#120a06';
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
+      ctx.globalAlpha = 0.9; ctx.strokeStyle = '#f3e3c3'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 0.5, 0, 7); ctx.stroke();
+      ctx.globalAlpha = 1; text(b.label, Math.round(b.x), Math.round(b.y - 3), '#ffe9c0', 1, 1, '#000');
+    }
+    for (const b of this.topBtns()) { ctx.globalAlpha = 0.55; ctx.fillStyle = '#120a06'; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.globalAlpha = 1; text(b.label, b.x + b.w / 2, b.y + 4, '#ffe9c0', 1, 1); }
+    ctx.restore();
+  },
+};
+
 // ---------- Hooks für Spieler-Aktionen ----------
 const hooks = {
   invOpen: false,
@@ -209,7 +321,9 @@ export const Main = {
     G.scene = R.scene;
     Parts.init(R.scene);
     Weather.init(R.scene);
-    UI.init(); Ach.load(); mpSetup();
+    UI.init(); Ach.load(); mpSetup(); Touch.init();
+    if (IS_MOBILE && !opts.mobileInit) { Object.assign(opts, { mobileInit: 1, rd3: 64, res3: 0.75, bloom3: false, shadows3: false }); saveOpts(); R.applyOpts(); }
+    if (IS_MOBILE) this.noLock = true;
     TextIn.val.name = opts.mpName || ('Specht' + (100 + Math.floor(Math.random() * 900))); TextIn.val.addr = opts.mpAddr || '';
     Menu3D.build();
     const bg = this.makeMenuBg(); Menu3D.scene.background = bg;
@@ -607,6 +721,7 @@ export const Main = {
       ctx.fillStyle = 'rgba(10,6,4,0.45)'; ctx.fillRect(0, VH / 2 - 14, VW, 22);
       text('Klicke ins Spiel, um zu spielen', VW / 2, VH / 2 - 6, COL.gold, 1, 1, '#000');
     }
+    Touch.draw();
     if (G.winShown && !G.winAck) this.drawVictory();
     if (this.paused) this.drawPause();
   },
@@ -764,9 +879,13 @@ export const Main = {
     signs.push(['Optionen', null, () => { this.screen = 'options'; }]);
     signs.push(['Erfolge', Ach.count() + '/' + ACH3.length, () => { this.screen = 'ach'; }]);
     if (DESKTOP) signs.push(['Beenden', null, () => window.peckDesktop.quit()]);
-    const sw = 120, sh = 24, gap = 10;
+    let sh = 24, gap = 10;
+    const sw = 120, top = ly + this.logo.height + 22;
+    // wenig Platz (Handy quer): Schilder enger setzen
+    if (top + signs.length * (sh + gap) + 4 > VH - 26) { sh = 18; gap = Math.max(2, Math.floor((VH - 26 - top - signs.length * sh - 4) / signs.length)); }
     const total = signs.length * (sh + gap);
-    let y = Math.round(Math.max(ly + this.logo.height + 26, VH / 2 - total / 2 + 20));
+    let y = Math.round(Math.max(top, VH / 2 - total / 2 + 20));
+    if (y + total > VH - 26) y = Math.round(top);
     const x = Math.round(VW * 0.08);
     signs.forEach(([l, sub, f], i) => {
       const h = sub ? sh + 4 : sh;
