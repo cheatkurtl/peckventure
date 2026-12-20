@@ -75,7 +75,7 @@ addEventListener('keydown', e => {
   const k = e.code;
   if (!keys[k]) kp[k] = true;
   keys[k] = true;
-  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) e.preventDefault();
+  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F1', 'F2', 'F3', 'F5', 'F11', 'Slash'].includes(k) || (e.ctrlKey && ['KeyS', 'KeyD', 'KeyW'].includes(k))) e.preventDefault();
   Snd.unlock();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -164,7 +164,7 @@ const FONT_SRC = {
   '<': '000 001 010 100 010 001 000', '>': '000 100 010 001 010 100 000', '=': '000 000 111 000 111 000 000',
   '_': '000 000 000 000 000 000 111', '*': '000 101 010 111 010 101 000', '#': '01010 11111 01010 01010 01010 11111 01010',
   '[': '11 10 10 10 10 10 11', ']': '11 01 01 01 01 01 11', '·': '0 0 0 1 0 0 0', '&': '01100 10010 10100 01000 10101 10010 01101',
-  '♥': '00000 01010 11111 11111 01110 00100 00000', '^': '010 101 000 000 000 000 000',
+  '♥': '00000 01010 11111 11111 01110 00100 00000', '^': '010 101 000 000 000 000 000', '~': '00000 00000 01001 10110 00000 00000 00000', '{': '011 010 010 100 010 010 011', '}': '110 010 010 001 010 010 110', '|': '1 1 1 1 1 1 1',
 };
 const GLY = {};
 let fontAtlas = null;

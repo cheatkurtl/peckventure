@@ -7,9 +7,9 @@ const Launcher = {
   cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 2.2 - Server & neue Texturen', '#ffd76a'],
-    ['Eigener Server, läuft dauerhaft', '#f3e3c3'],
-    ['Handy + PC spielen zusammen, Karte mit Legende', '#f3e3c3'],
+    ['Version 2.3 - Kreativmodus & Befehle', '#ffd76a'],
+    ['Kreativ: fliegen, alle Blöcke · F3 Debug, F2 Foto', '#f3e3c3'],
+    ['Chat-Befehle (/help), Sprinten, F5-Perspektiven', '#f3e3c3'],
     ['· Bäume an der Wurzel fällen', '#a8937a'],
     ['· Klettern rund um den Stamm, Gleiten, Tauchen', '#a8937a'],
     ['· 4 Bosse mit zweiter Phase', '#a8937a'],

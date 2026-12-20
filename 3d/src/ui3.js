@@ -13,6 +13,7 @@ import { TRADES, NPC, spawnDrop } from './enemies.js';
 import { R } from './render.js';
 import { cam } from './player.js';
 import { MP } from './mp.js';
+import { allItems } from './sandbox.js';
 
 // Farben der Kartenzeichen und Gelände-Legende (Gelände = Farben der Blöcke von oben)
 const MAPCOL = { me: '#ff3a3a', peer: '#7aff8a', sleep: '#ffd76a', kuno: '#7fa8e0', room: '#c9a26a', boss: '#ff8a00' };
@@ -187,6 +188,7 @@ export const UI = {
   //  HUD
   // ============================================================
   drawHUD(P) {
+    if (!this.debug) {
     const hearts = Math.ceil(P.maxhp / 20);
     for (let i = 0; i < hearts; i++) {
       const x = 6 + (i % 10) * 8, y = 6 + Math.floor(i / 10) * 8;
@@ -215,6 +217,7 @@ export const UI = {
     ab(5, 'Q', P.tongueCd, 30, 'Zunge');
     ab(56, 'F', P.drumCd, 300, 'Trommeln', !!P.cling);
     if (!this.inv) this.drawQuest(5, hy + 30);
+    }
 
     // Fadenkreuz & Ziel
     if (!this.inv && !this.map && !this.shop && !P.dead) {
@@ -257,7 +260,7 @@ export const UI = {
     if (P.sel !== this.lastSel) { this.lastSel = P.sel; this.selNameT = 90; }
     if (this.selNameT > 0 && P.inv[P.sel]) { this.selNameT--; ctx.globalAlpha = Math.min(1, this.selNameT / 30); text(IT[P.inv[P.sel].id].n, VW / 2, y0 - 10, COL.gold, 1, 1); ctx.globalAlpha = 1; }
 
-    this.drawMinimap(P);
+    if (!this.debug) this.drawMinimap(P);
     // Bossleiste
     if (G.boss && G.boss.alive) {
       const b = G.boss, bw2 = Math.min(220, VW - 140), bx = Math.round(VW / 2 - bw2 / 2), by = 10;
@@ -491,6 +494,8 @@ export const UI = {
       if (this.inRect(x, y, 9, 9)) this.tip = { txt: BOSS_INFO[k].name, sub: G.bosses[k] ? 'Besiegt' : 'Noch nicht besiegt' };
     });
     text('Max. Leben ' + P.maxhp, ex + ew - 8, ey + eh - 11, '#ff8a9a', 1, 2);
+    if (G.mode === 'creative') this.drawCreative(P, cx, cy, cw, ch);
+    else {
     // Werkbank
     this.panel(cx, cy, cw, ch, 'Werkbank');
     const list = this.recipesVisible(P).slice().sort((a, b) => (this.canCraft(P, b) ? 1 : 0) - (this.canCraft(P, a) ? 1 : 0));
@@ -513,11 +518,37 @@ export const UI = {
       ctx.fillStyle = '#2a1a10'; ctx.fillRect(cx + cw - 5, cy + 7, 2, sh);
       ctx.fillStyle = COL.wood4; ctx.fillRect(cx + cw - 5, Math.round(tyy), 2, Math.round(th));
     }
+    }
     // daneben klicken = fallen lassen
     if (this.held && mouse.lp && !this.inRect(ix - 4, iy - 8, iw + 8, ih + 12) && !this.inRect(cx - 4, cy - 8, cw + 8, ch + 12) && !this.inRect(ex - 4, ey - 8, ew + 8, eh + 12)) {
       const d = spawnDrop(this.held.id, this.held.n, P.x + Math.sin(P.yaw) * 0.6, P.y + 0.5, P.z + Math.cos(P.yaw) * 0.6);
       d.age = -40; this.held = null;
     }
+  },
+  // Kreativ: alle Gegenstände zum Herausnehmen; etwas hineinlegen = löschen
+  drawCreative(P, cx, cy, cw, ch) {
+    this.panel(cx, cy, cw, ch, 'Alle Gegenstände');
+    const all = allItems(), sz = 16, gap = 2, cols = Math.floor((cw - 12) / (sz + gap));
+    const rowsVis = Math.floor((ch - 26) / (sz + gap)), rowsAll = Math.ceil(all.length / cols);
+    if (this.inRect(cx, cy, cw, ch) && mouse.wheel) this.cscroll = clamp((this.cscroll || 0) + mouse.wheel, 0, Math.max(0, rowsAll - rowsVis));
+    this.cscroll = clamp(this.cscroll || 0, 0, Math.max(0, rowsAll - rowsVis));
+    for (let r = 0; r < rowsVis; r++) for (let c = 0; c < cols; c++) {
+      const id = all[(r + this.cscroll) * cols + c]; if (!id) continue;
+      const x = cx + 6 + c * (sz + gap), y = cy + 8 + r * (sz + gap), hov = this.inRect(x, y, sz, sz);
+      this.slot(x, y, sz, false, hov);
+      this.item({ id, n: 1 }, x, y, sz);
+      if (hov) {
+        this.tip = { item: id };
+        if (mouse.lp) {
+          if (this.held) { this.held = null; Snd.play('ui'); }
+          else { const n = keys.ShiftLeft || keys.ShiftRight ? 999 : (IT[id].tile != null ? 64 : 1); this.held = { id, n }; Snd.play('ui'); }
+        }
+        if (mouse.rp && !this.held) { this.held = { id, n: 1 }; Snd.play('ui'); }
+      }
+    }
+    text('Klick nehmen · Shift 999', cx + cw / 2, cy + ch - 12, COL.dim, 1, 1);
+    // hier ablegen löscht den gehaltenen Gegenstand
+    if (this.held && mouse.lp && this.inRect(cx, cy, cw, ch) && !this.tip) { this.held = null; Snd.play('ui'); }
   },
   clickSlot(P, i, shift) {
     const s = P.inv[i];

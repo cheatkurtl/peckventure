@@ -51,9 +51,34 @@ python -m http.server 8765
 | E | Mit Kuno dem Kleiber handeln |
 | Tab / I | Rucksack und Werkbank |
 | M | Karte |
-| V | Ich-Perspektive |
+| V / F5 | Perspektive: Ich-Sicht, von hinten, von vorn |
 | Shift + Mausrad | Kamera-Abstand |
+| Strg oder 2x W | Sprinten |
+| T / Enter | Chat (auch im Einzelspieler) |
+| / | Befehl eingeben (`/help` zeigt alle) |
+| F1 | Anzeige aus-/einblenden |
+| F2 | Bildschirmfoto (PC: Bilder\Peckventure) |
+| F3 | Debug-Anzeige (Position, Chunk, Biom, FPS, Ziel-Block); F3+G Chunkgrenzen, F3+B Hitboxen, F3+Q Hilfe |
+| F11 | Vollbild |
+| 2x Leertaste | Kreativmodus: fliegen (Leertaste hoch, Shift runter) |
 | Esc | Pause |
+
+### Spielmodi und Befehle
+
+Beim Erstellen einer Welt wählst du **Überleben** oder **Kreativ** und optional einen Seed.
+Im Kreativmodus bist du unverwundbar, kannst fliegen, baust Blöcke sofort ab, Blöcke werden beim Setzen nicht verbraucht und im Rucksack gibt es alle Gegenstände.
+
+| Befehl | Wirkung |
+|---|---|
+| `/gamemode survival\|creative` (`/gm 0\|1`) | Spielmodus wechseln |
+| `/tp x y z` (`~` = relativ), `/tp spawn` | Teleportieren |
+| `/time set day\|noon\|night\|midnight\|<zahl>`, `/time add <zahl>` | Tageszeit (0 = 6 Uhr, 6000 = Mittag) |
+| `/weather clear\|rain\|thunder` | Wetter |
+| `/give <item> [anzahl]`, `/items [suche]` | Gegenstände |
+| `/summon <gegner>` | Gegner erscheinen lassen |
+| `/heal`, `/kill`, `/clear`, `/spawnpoint`, `/seed`, `/pos` | Sonstiges |
+
+Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Auf einem Dauerserver steuert der Server Zeit, Wetter und Gegner.
 
 ## Mehrspieler (3D)
 

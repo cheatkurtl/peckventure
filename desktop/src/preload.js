@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('peckDesktop', {
   quit: () => ipcRenderer.send('quit'),
   minimize: () => ipcRenderer.send('minimize'),
   openSaves: () => ipcRenderer.send('open-saves'),
+  saveShot: (name, dataUrl) => ipcRenderer.invoke('shot:save', name, dataUrl),
   version: () => ipcRenderer.invoke('app:version'),
   mpHost: port => ipcRenderer.invoke('mp:host', port),
   mpStop: () => ipcRenderer.invoke('mp:stop'),

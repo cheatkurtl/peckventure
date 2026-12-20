@@ -14,7 +14,7 @@ import { MP } from './mp.js';
 
 export const REACH = 3.4;
 export const look = { dx: 0, dy: 0 };
-export const cam = { yaw: 0, pitch: -0.25, dist: 3.4, fp: false, cx: 0, cy: 0, cz: 0, bob: 0 };
+export const cam = { yaw: 0, pitch: -0.25, dist: 3.4, fp: false, front: false, fovAdd: 0, cx: 0, cy: 0, cz: 0, bob: 0 };
 
 export function newPlayer() {
   const s = World.spawn;
@@ -36,18 +36,27 @@ export function attachModel(P) {
 }
 
 const _dir = new THREE.Vector3();
+// F5 / V: Ich-Perspektive → hinter dem Specht → von vorn
+export function cyclePerspective() {
+  if (cam.fp) { cam.fp = false; cam.front = false; }
+  else if (!cam.front) cam.front = true;
+  else { cam.front = false; cam.fp = true; }
+  toast(cam.fp ? 'Ich-Perspektive' : cam.front ? 'Ansicht von vorn' : 'Ansicht von hinten', '#c9e88a');
+}
+const creative = () => G.mode === 'creative';
 export function camDir() { return _dir.set(-Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), -Math.cos(cam.yaw) * Math.cos(cam.pitch)); }
 
 // Strahl von der Kamera durch das Fadenkreuz → Block / Gegner
 export function aim(P) {
-  const c = R.camera.position, d = camDir();
+  const d = camDir();
+  const c = cam.front && !cam.fp ? { x: cam.cx, y: cam.cy, z: cam.cz } : R.camera.position;
   const head = [P.x, P.y + 0.42, P.z];
-  const maxD = (cam.fp ? 0 : cam.curDist || cam.dist) + REACH + 0.5;
+  const maxD = (cam.fp || cam.front ? 0 : cam.curDist || cam.dist) + REACH + 0.5 + (creative() ? 2 : 0);
   const hit = World.raycast(c.x, c.y, c.z, d.x, d.y, d.z, maxD, id => id !== AIR && id !== WATER);
   let best = null;
   if (hit) {
     const bx = hit.x + 0.5, by = hit.y + 0.5, bz = hit.z + 0.5;
-    if (Math.hypot(bx - head[0], by - head[1], bz - head[2]) <= REACH + 0.75) best = { kind: 'block', ...hit };
+    if (Math.hypot(bx - head[0], by - head[1], bz - head[2]) <= REACH + 0.75 + (creative() ? 2 : 0)) best = { kind: 'block', ...hit };
   }
   // Gegner/Boss
   let bestT = best ? best.t : maxD;
@@ -81,7 +90,17 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     cam.yaw -= look.dx * sens; cam.pitch = clamp(cam.pitch - look.dy * sens * (opts.invY3 ? -1 : 1), -1.45, 1.35);
   }
   look.dx = look.dy = 0;
-  if (kp.KeyV) cam.fp = !cam.fp;
+  if (kp.KeyV || kp.F5) cyclePerspective();
+  // Doppeltipp-Erkennung (Sprinten mit 2x W, Fliegen mit 2x Leertaste im Kreativmodus)
+  const now = performance.now();
+  if (!uiBlock && kp.KeyW) { if (now - (P.wTapT || 0) < 300) P.sprint = true; P.wTapT = now; }
+  if (!uiBlock && (keys.ControlLeft || keys.ControlRight) && k.KeyW) P.sprint = true;
+  if (!k.KeyW || uiBlock || P.cling || P.swim) P.sprint = false;
+  if (creative()) {
+    if (!uiBlock && kp.Space) { if (now - (P.spaceTapT || 0) < 300) { P.fly = !P.fly; P.spaceTapT = 0; if (P.fly) { P.cling = null; P.vy = Math.max(P.vy, 2); } } else P.spaceTapT = now; }
+    P.sta = WINGS[P.wings].sta;
+  } else P.fly = false;
+  cam.fovAdd += ((P.sprint ? 8 : 0) + (P.fly && P.sprint ? 4 : 0) - cam.fovAdd) * 0.15;
   if (mouse.wheel && keys.ShiftLeft) { cam.dist = clamp(cam.dist + mouse.wheel * 0.4, 1.6, 7); mouse.wheel = 0; }
   // Eingabe relativ zur Kamera
   let ix = 0, iz = 0;
@@ -93,7 +112,8 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
   const jumpP = !uiBlock && kp.Space, jumpH = !uiBlock && k.Space;
 
   // ---------- Festkrallen am Stamm ----------
-  if (!P.cling && !P.onGround && P.drumT <= 0) tryCling(P, mx, mz, k.KeyW && !uiBlock);
+  if (P.fly) { /* fliegt */ }
+  else if (!P.cling && !P.onGround && P.drumT <= 0) tryCling(P, mx, mz, k.KeyW && !uiBlock);
   else if (!P.cling && P.onGround && ml > 0 && !uiBlock && k.KeyW) tryCling(P, mx, mz, true, true);
   if (P.cling) {
     const C = P.cling;
@@ -142,10 +162,16 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     if (P.cling && P.drumCd <= 0 && kp.KeyF && !uiBlock) startDrum(P, hooks);
   } else {
     // ---------- Laufen, Springen, Flattern, Gleiten ----------
-    const spd = P.onGround ? 3.4 : (P.gliding ? 4.6 : 3.0);
+    const spd = (P.onGround ? 3.4 : (P.gliding ? 4.6 : 3.0)) * (P.sprint ? 1.4 : 1);
     const acc = P.onGround ? 0.25 : 0.08;
     P.vx = lerp(P.vx, mx * spd, acc); P.vz = lerp(P.vz, mz * spd, acc);
-    if (P.swim) {
+    if (P.fly) {
+      // Kreativ: freies Fliegen, Leertaste hoch, Shift runter
+      const fs = P.sprint ? 12 : 6.5;
+      P.vx = lerp(P.vx, mx * fs, 0.2); P.vz = lerp(P.vz, mz * fs, 0.2);
+      const up = (!uiBlock && jumpH ? 1 : 0) - (!uiBlock && (keys.ShiftLeft || keys.ShiftRight) ? 1 : 0);
+      P.vy = lerp(P.vy, up * 6.5, 0.3);
+    } else if (P.swim) {
       // Vögel schwimmen oben: Auftrieb bis der Kopf über Wasser ist; Shift taucht
       const dive = keys.ShiftLeft || keys.ShiftRight || keys.KeyC;
       const under = World.get(Math.floor(P.x), Math.floor(P.y + 0.32), Math.floor(P.z)) === WATER;
@@ -156,16 +182,17 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     } else {
       P.vy -= 21 * dt;
     }
-    if (jumpP && !P.swim) {
+    if (jumpP && !P.swim && !P.fly) {
       if (P.onGround) { P.vy = 6.6; Snd.play('jump'); P.hopT = 0; }
       else if (P.sta >= W.flap) { P.vy = Math.max(P.vy, 5.8); P.sta -= W.flap; P.flapT = 14; Snd.play('flap'); stat('flaps'); Parts.burst(P.x, P.y + 0.3, P.z, '#ffffff', 3, 1.2, { grav: 2, size: 0.04 }); }
       else { if (!P.failT) { toast('Zu erschöpft zum Flattern.', '#ffb070'); P.failT = 60; } }
     }
-    P.gliding = !P.onGround && !P.swim && jumpH && P.vy < 0 && P.flapT <= 0;
+    P.gliding = !P.fly && !P.onGround && !P.swim && jumpH && P.vy < 0 && P.flapT <= 0;
     if (P.gliding) { P.vy = Math.max(P.vy, -1.5 * W.glide); P.sta = Math.max(0, P.sta - 0.03); }
     P.vy = Math.max(P.vy, -24);
     const vyBefore = P.vy;
     moveEntity(P, dt);
+    if (P.fly && P.onGround && !jumpH) P.fly = false;
     if (P.onGround && vyBefore < -15) { hurtPlayer(P, Math.round((-vyBefore - 15) * 4), null); }
     if (P.onGround || P.swim) P.sta = Math.min(W.sta, P.sta + 0.6);
     if (ml > 0.1) P.yaw = Math.atan2(mx, mz);
@@ -197,6 +224,8 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     if (tg && tg.kind === 'ent') {
       hooks.hitEnemy(tg.e, BK.dmg, P);
       Snd.play('peck');
+    } else if (tg && tg.kind === 'block' && creative()) {
+      if (tg.id !== WATER && !(tg.y <= 0)) { P.peckCd = 6; breakBlock(P, tg.x, tg.y, tg.z, Object.assign({}, hooks, { spawnDrop() {}, lootNest() {} })); }
     } else if (tg && tg.kind === 'block') {
       peckBlock(P, tg, hooks);
     } else Snd.play('peck');
@@ -207,7 +236,7 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     else if (tg && tg.kind === 'block' && tg.id === LOOTNEST) { breakBlock(P, tg.x, tg.y, tg.z, hooks); }
     else if (it && it.tile != null && tg && tg.kind === 'block') {
       const px = tg.x + tg.face[0], py = tg.y + tg.face[1], pz = tg.z + tg.face[2];
-      if (tryPlace(P, px, py, pz, it.tile)) { slot.n--; if (!slot.n) P.inv[P.sel] = null; }
+      if (tryPlace(P, px, py, pz, it.tile) && !creative()) { slot.n--; if (!slot.n) P.inv[P.sel] = null; }
     } else if (it && it.tile == null) hooks.useItem(P, slot, it);
   }
   // ---------- Zunge ----------
@@ -408,10 +437,11 @@ function deathMessage(cause) {
     return t.startsWith('%s') ? t.replace('%s', NOM[n] || n) : t.replace('%s', ART[n] || n);
   }
   if (cause.kind === 'player') return cause.name + ' hat dich gepickt.';
+  if (cause.kind === 'cmd') return 'Du hast dich aus der Welt verabschiedet.';
   return 'Du bist ohnmächtig geworden...';
 }
 export function hurtPlayer(P, dmg, src, cause) {
-  if (P.dead || P.iframes > 0 || G.sleepT > 0) return;
+  if (P.dead || P.iframes > 0 || G.sleepT > 0 || creative()) return;
   if (!cause) cause = src && src.n && src.type ? { kind: 'enemy', name: src.n } : src ? { kind: 'proj' } : { kind: 'fall' };
   P.lastCause = cause;
   const def = ARMORS[P.armor].def;
@@ -517,6 +547,19 @@ export function updateCamera(P, dt) {
   cam.cy = cam.cy ? lerp(cam.cy, ty, 0.2) : ty;
   cam.cz = cam.cz ? lerp(cam.cz, tz, 0.35) : tz;
   const d = camDir();
+  const fov = (opts.fov3 || 72) + cam.fovAdd;
+  if (Math.abs(c.fov - fov) > 0.05) { c.fov = fov; c.updateProjectionMatrix(); }
+  if (cam.front && !cam.fp) {
+    // von vorn: Kamera vor dem Specht, Blick zurück
+    const hit = World.raycast(cam.cx, cam.cy, cam.cz, d.x, d.y, d.z, cam.dist + 0.3, id => OPAQ[id] === 1 || RT[id] === 2);
+    const dist = hit ? Math.max(0.6, hit.t - 0.25) : cam.dist;
+    cam.curDist = cam.curDist ? Math.min(dist, lerp(cam.curDist, dist, 0.15)) : dist;
+    c.position.set(cam.cx + d.x * cam.curDist, cam.cy + d.y * cam.curDist + 0.12, cam.cz + d.z * cam.curDist);
+    _v.set(cam.cx, cam.cy + 0.12, cam.cz);
+    c.lookAt(_v);
+    if (G.shake > 0) G.shake *= 0.86;
+    return;
+  }
   if (cam.fp) {
     c.position.set(cam.cx + Math.sin(P.yaw) * 0.15, cam.cy - 0.05, cam.cz + Math.cos(P.yaw) * 0.15);
     cam.curDist = 0;

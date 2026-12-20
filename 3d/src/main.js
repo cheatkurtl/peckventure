@@ -10,16 +10,17 @@ import { RT, WATER, OPAQ } from './blocks.js';
 import { R } from './render.js';
 import { texCanvas, TEX_NAMES } from './textures.js';
 import { G, addItem, countItem, toast, titleCard, floatText, Parts, stat, statMax } from './state.js';
-import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respawn, look, cam, breakBlock } from './player.js';
+import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respawn, look, cam, breakBlock, killPlayer } from './player.js';
 import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, projsUpdate, drumShock, hurtEnemy, NPC, removeEnemy } from './enemies.js';
 import { trySummon, BOSS_INFO } from './bosses.js';
 import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
 import { Menu3D } from './menu.js';
 import { MP, MP_PORT, LanScan } from './mp.js';
+import { Debug, Commands, takeScreenshot, setMode, allItems } from './sandbox.js';
 
 // ---------- Texteingabe (Name, Adresse, Chat) ----------
 const TextIn = {
-  field: null, val: {}, max: { chat: 100, name: 16, addr: 40, srv: 24 }, enter: null, esc: null,
+  field: null, val: {}, max: { chat: 100, name: 16, addr: 40, srv: 24, seed: 20 }, enter: null, esc: null,
   focus(k) { this.field = k; this.enter = this.esc = null; },
   draw(x, y, w, k, ph) {
     const foc = this.field === k, v = this.val[k] || '';
@@ -37,17 +38,18 @@ const TextIn = {
 };
 addEventListener('keydown', e => {
   const k = TextIn.field;
-  if (!k) return;
+  if (!k) { if (e.key === '/' && Main.state === 'game') Main.wantSlash = true; return; }
   let v = TextIn.val[k] || '';
   if (e.key === 'Backspace') { v = v.slice(0, -1); e.preventDefault(); }
   else if (e.key === 'Enter') TextIn.enter = k;
   else if (e.key === 'Escape') TextIn.esc = k;
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { navigator.clipboard && navigator.clipboard.readText().then(t => { TextIn.val[k] = ((TextIn.val[k] || '') + t.trim()).slice(0, TextIn.max[k] || 24); }).catch(() => {}); }
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { if (k === 'chat') { const h = Commands.recall(e.key === 'ArrowUp' ? -1 : 1); if (h != null) v = h; } e.preventDefault(); }
   else if (e.key.length === 1 && v.length < (TextIn.max[k] || 24)) { v += e.key; e.preventDefault(); }
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -331,6 +333,7 @@ function mpSetup() {
 }
 
 export const Main = {
+  version: VERSION, weather: () => Weather,
   state: 'menu', screen: 'main', paused: false, pauseScreen: 'main', gen: null, genMsg: '', genP: 0, tip: TIPS[0], tipT: 0,
   hasSave: false, info: null, savedFlash: 0, autosaveT: 0, last: 0, acc: 0, menuT: 0, logo: null,
 
@@ -416,7 +419,7 @@ export const Main = {
     setTimeout(() => {
       try {
         World.deserialize(data.world, data.meta);
-        Object.assign(G, { time: data.time, day: data.day, bosses: data.bosses, won: data.won, winShown: data.won, winAck: data.winAck !== false, playTime: data.playTime || 0, kills: data.kills || 0, stats: data.stats || {}, quest: data.quest || 0 });
+        Object.assign(G, { mode: data.mode || 'survival', cheats: !!data.cheats, time: data.time, day: data.day, bosses: data.bosses, won: data.won, winShown: data.won, winAck: data.winAck !== false, playTime: data.playTime || 0, kills: data.kills || 0, stats: data.stats || {}, quest: data.quest || 0 });
         const P = newPlayer(); Object.assign(P, data.P);
         this.fresh = false; this.pendingP = P;
         this.loadPhase = 'mesh'; this.genMsg = 'Wald wird aufgebaut';
@@ -430,7 +433,7 @@ export const Main = {
     if (G.boss) G.boss.remove();
     Object.assign(G, { enemies: [], drops: [], projs: [], boss: null, toasts: [], texts: [], title: null, frame: 0, shake: 0, sleepT: 0 });
     if (this.fresh) {
-      Object.assign(G, { time: 0.3, day: 1, stats: {}, quest: 0, bosses: { queen: 0, owl: 0, worm: 0, hawk: 0 }, won: false, winShown: false, winAck: false, playTime: 0, kills: 0 });
+      Object.assign(G, { mode: this.newMode || 'survival', cheats: this.newMode === 'creative', time: 0.3, day: 1, stats: {}, quest: 0, bosses: { queen: 0, owl: 0, worm: 0, hawk: 0 }, won: false, winShown: false, winAck: false, playTime: 0, kills: 0 });
       G.P = newPlayer();
       titleCard('Peckventure', 'Ein neuer Morgen im ' + BIOMES[World.biomeAt(World.spawn[0], World.spawn[2])].n, '#ffe08a');
       setTimeout(() => toast('Tipp: Tab öffnet Rucksack und Werkbank. Klick ins Spiel, um die Maus zu fangen.', '#c9e88a'), 4500);
@@ -457,6 +460,9 @@ export const Main = {
     }
     cam.yaw = best; G.P.yaw = best + Math.PI;
     UI.inv = UI.map = UI.shop = false; UI.held = null;
+    if (!this.mpJoin) MP.chat.length = 0;
+    if (this.mpJoin) G.mode = 'survival';
+    setMode(G.P, G.mode || 'survival');
     this.paused = false; this.state = 'game'; this.autosaveT = 0; Weather.reset();
     this.gamePass();
     Snd.setTrack('day');
@@ -524,7 +530,7 @@ export const Main = {
       if (TextIn.val.srv == null) TextIn.val.srv = ((TextIn.val.name || opts.mpName || 'Specht').trim()) + 's Server';
       TextIn.draw(x + 60, yy, w - 72, 'srv', 'Name des Servers'); yy += 18;
       const half = (w - 30) / 2, name = (TextIn.val.srv || '').trim() || 'Peckventure-Server';
-      if (UI.btn(x + 12, yy, half, 15, 'Mit neuer Welt')) { this.pendingServer = { name, fromSave: false }; TextIn.field = null; this.newWorld(); }
+      if (UI.btn(x + 12, yy, half, 15, 'Mit neuer Welt')) { this.pendingServer = { name, fromSave: false }; TextIn.field = null; this.newMode = 'survival'; this.newWorld(); }
       if (this.hasSave && UI.btn(x + 18 + half, yy, half, 15, 'Mit meinem Spielstand')) { this.pendingServer = { name, fromSave: true }; TextIn.field = null; this.continueGame(); }
       yy += 22;
     }
@@ -610,7 +616,7 @@ export const Main = {
     return false;
   },
   drawChat() {
-    if (!MP.on) return;
+    if (!MP.on && !MP.chat.length && !UI.chatOpen) return;
     const now = performance.now(), open = UI.chatOpen;
     const list = MP.chat.filter(c => open || now - c.t < 10000).slice(-7);
     let y = VH - 56 - (open ? 16 : 0);
@@ -622,7 +628,7 @@ export const Main = {
       text(line, 7, y, c.col || COL.ink, 1, 0); y -= 11;
     }
     ctx.globalAlpha = 1;
-    if (open) { TextIn.draw(4, VH - 58, Math.min(260, VW * 0.5), 'chat', 'Nachricht... (Enter senden, Esc schließen)'); }
+    if (open) { TextIn.draw(4, VH - 58, Math.min(260, VW * 0.5), 'chat', MP.on ? 'Nachricht oder /befehl (Enter senden, Esc schließen)' : '/befehl eingeben, /help zeigt alle (Esc schließen)'); }
     // Namensschilder
     for (const p of MP.peers.values()) {
       const R2 = p.P; if (!R2 || !R2.model || !R2.model.root.visible) continue;
@@ -634,7 +640,7 @@ export const Main = {
       text(p.name, Math.round(sp[0]), Math.round(sp[1]), '#ffe9c0', 1, 1);
     }
     // Status unter der Uhr
-    text((MP.dedicated ? 'Server ' + MP.server : MP.isHost ? 'Offen' + (MP.ips[0] ? ': ' + MP.ips[0] : ' im Netzwerk') : 'Mehrspieler') + ' · ' + (MP.peers.size + 1) + ' Spieler', VW - 8, 122, '#9ee07a', 1, 2, '#000');
+    if (MP.on) text((MP.dedicated ? 'Server ' + MP.server : MP.isHost ? 'Offen' + (MP.ips[0] ? ': ' + MP.ips[0] : ' im Netzwerk') : 'Mehrspieler') + ' · ' + (MP.peers.size + 1) + ' Spieler', VW - 8, 122, '#9ee07a', 1, 2, '#000');
   },
   async save(silent) {
     if (MP.on && MP.dedicated) { if (G.P && !G.P.dead) { MP.send({ t: 'psave', d: this.playerData() }); if (!silent) this.savedFlash = 120; } return; }
@@ -643,7 +649,7 @@ export const Main = {
     if (!P || P.dead) return;
     const data = {
       v: 1, world: World.serialize(), meta: { seed: World.seed, spawn: World.spawn, rooms: World.rooms },
-      time: G.time, day: G.day, bosses: G.bosses, won: G.won, winAck: G.winAck, playTime: G.playTime, kills: G.kills, stats: G.stats, quest: G.quest,
+      time: G.time, day: G.day, mode: G.mode, cheats: !!G.cheats, bosses: G.bosses, won: G.won, winAck: G.winAck, playTime: G.playTime, kills: G.kills, stats: G.stats, quest: G.quest,
       P: { x: P.x, y: P.y, z: P.z, hp: Math.max(1, P.hp), maxhp: P.maxhp, inv: P.inv, beak: P.beak, armor: P.armor, wings: P.wings, spawn: P.spawn, sel: P.sel, yaw: P.yaw },
     };
     const ok = await DB.put('save', data);
@@ -690,12 +696,27 @@ export const Main = {
   gameUpdate(dt) {
     const P = G.P;
     if (UI.chatOpen) {
-      if (TextIn.enter === 'chat') { MP.sendChat(TextIn.val.chat || ''); UI.chatOpen = false; }
-      else if (TextIn.esc === 'chat' || !MP.on) UI.chatOpen = false;
+      if (TextIn.enter === 'chat') {
+        const msg = (TextIn.val.chat || '').trim();
+        if (msg.startsWith('/')) Commands.run(msg, { P, main: this, weather: () => Weather, killPlayer });
+        else if (msg && MP.on) MP.sendChat(msg);
+        else if (msg) MP.say(MP.name || 'Du', msg, '#ffe08a');
+        UI.chatOpen = false;
+      } else if (TextIn.esc === 'chat') UI.chatOpen = false;
       if (!UI.chatOpen) { TextIn.field = null; TextIn.enter = TextIn.esc = null; this.lock(); }
       for (const k in kp) kp[k] = false;
-    } else if (MP.on && (kp.KeyT || kp.Enter) && !UI.blocking() && !this.paused) {
-      UI.chatOpen = true; TextIn.focus('chat'); TextIn.val.chat = ''; kp.KeyT = kp.Enter = false;
+    } else if ((kp.KeyT || kp.Enter || this.wantSlash) && !UI.blocking() && !this.paused && !P.dead) {
+      UI.chatOpen = true; TextIn.focus('chat'); TextIn.val.chat = this.wantSlash ? '/' : ''; Commands.hi = -1;
+      for (const k in kp) kp[k] = false;
+      this.unlock();
+    }
+    this.wantSlash = false;
+    // Funktionstasten
+    if (!UI.chatOpen) {
+      Debug.input(keys, kp);
+      if (kp.F1) this.hideHud = !this.hideHud;
+      if (kp.F2) this.shotReq = true;
+      if (kp.F11) { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
     }
     if (kp.Escape) {
       if (UI.map) UI.map = false;
@@ -707,7 +728,6 @@ export const Main = {
     if (this.paused) return;
     if (G.winShown && !G.winAck) return;
     if ((kp.Tab || kp.KeyI) && !UI.shop) { if (UI.inv) { UI.closeInventory(P); this.lock(); } else { UI.inv = true; this.unlock(); } }
-    if (kp.F3) { opts.fps3 = !opts.fps3; saveOpts(); }
     if (kp.KeyM && !UI.shop) { UI.map = !UI.map; if (UI.map) this.unlock(); else if (!UI.blocking()) this.lock(); }
     if (kp.KeyE && !UI.inv && !UI.map) {
       if (UI.shop) { UI.shop = false; this.lock(); }
@@ -785,8 +805,12 @@ export const Main = {
       void env;
       R.updateChunks(P.x, P.z);
       this.updateDamageOverlay();
+      Debug.update3D(P);
+      R.renderer.info.autoReset = false; R.renderer.info.reset();
       R.render(this.paused ? 0 : dt, R.camera.position);
       this.drawGameUI(P);
+      if (this.shotReq) { this.shotReq = false; takeScreenshot(!this.hideHud); Snd.play('ui'); this.shotFlash = 8; }
+      if (this.shotFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (this.shotFlash / 10).toFixed(2) + ')'; ctx.fillRect(0, 0, VW, VH); this.shotFlash--; }
     } else {
       const peckHit = Menu3D.update(R.camera, dt);
       if (peckHit && this.state === 'menu' && this.screen === 'main' && Math.random() < 0.3) Snd.play('peckWood');
@@ -808,7 +832,7 @@ export const Main = {
       R.scene.add(this.crack); R.scene.add(this.crackWire);
     }
     const tg = G.P.target;
-    if (tg && tg.kind === 'block' && !UI.blocking() && !this.paused) {
+    if (tg && tg.kind === 'block' && !UI.blocking() && !this.paused && !this.hideHud) {
       this.crackWire.visible = true; this.crackWire.position.set(tg.x + 0.5, tg.y + 0.5, tg.z + 0.5);
       const d = World.dmg.get(World.idx(tg.x, tg.y, tg.z));
       const t = T_(tg.id);
@@ -826,10 +850,15 @@ export const Main = {
     }
     // Unterwasser-Tönung
     if (R.uniforms.uUnder.value) { ctx.fillStyle = 'rgba(20,60,120,0.25)'; ctx.fillRect(0, 0, VW, VH); }
-    UI.drawHUD(P);
-    this.drawAchPopups();
-    this.drawChat();
-    if (opts.fps3) text((this.fps || '--') + ' FPS' + (R.dynScale < 1 ? ' · ' + Math.round(R.dynScale * 100) + '%' : ''), 6, VH - 12, !this.fps || this.fps >= 50 ? '#9fdc7a' : this.fps >= 30 ? '#ffd76a' : '#ff7a6a', 1, 0);
+    const bare = this.hideHud && !UI.blocking() && !this.paused && !P.dead;
+    if (!bare) {
+      UI.debug = Debug.on;
+      UI.drawHUD(P);
+      this.drawAchPopups();
+      this.drawChat();
+      if (!UI.blocking()) Debug.draw(P, this);
+    }
+    if (!bare && !Debug.on && opts.fps3) text((this.fps || '--') + ' FPS' + (R.dynScale < 1 ? ' · ' + Math.round(R.dynScale * 100) + '%' : ''), 6, VH - 12, !this.fps || this.fps >= 50 ? '#9fdc7a' : this.fps >= 30 ? '#ffd76a' : '#ff7a6a', 1, 0);
     if (UI.shop && !UI.inv) { UI.drawShop(P); UI.drawTooltip(P); }
     if (UI.inv) { UI.drawInventory(P, hooks); UI.drawTooltip(P); }
     if (UI.map) UI.drawMap(P);
@@ -901,7 +930,9 @@ export const Main = {
       ['W am Stamm', 'Festkrallen, W/S klettern, A/D um den Stamm'], ['Linksklick', 'Picken: Blöcke abbauen, angreifen'],
       ['Rechtsklick', 'Block setzen · essen · benutzen · schlafen'], ['Q / Mittelklick', 'Zunge: Larven, Harz, Beute greifen'],
       ['F (am Stamm)', 'Trommelwirbel: Schockwelle'], ['1-0 / Mausrad', 'Schnellleiste'], ['Tab / I', 'Rucksack und Werkbank'],
-      ['E', 'Mit Kuno handeln'], ['M', 'Karte'], ['V', 'Ich-Perspektive'], ['Shift + Mausrad', 'Kamera-Abstand'], ['Esc', 'Pause'],
+      ['E', 'Mit Kuno handeln'], ['M', 'Karte'], ['V / F5', 'Kameraperspektive wechseln'], ['Shift + Mausrad', 'Kamera-Abstand'], ['Esc', 'Pause'],
+      ['Strg / 2x W', 'Sprinten'], ['T / Enter / /', 'Chat und Befehle (/help)'], ['F1 · F2 · F3', 'Anzeige aus · Bildschirmfoto · Debug (F3+Q Hilfe)'],
+      ['F11', 'Vollbild'], ['2x Leertaste', 'Kreativ: Fliegen (Leertaste hoch, Shift runter)'],
       ['Gamepad', 'A springen, RT picken, LT setzen, Y Zunge, RB trommeln'],
     ];
     const w = Math.min(440, VW - 20), h = rows.length * 11 + 40, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
@@ -981,17 +1012,30 @@ export const Main = {
     if (this.screen === 'ach') { if (this.drawAch()) this.screen = 'main'; return; }
     if (this.screen === 'mp') { this.drawMPMenu(); return; }
     if (this.screen === 'server') { this.drawServerMenu(); return; }
-    if (this.screen === 'confirm') {
-      const w = 230, h = 70, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
-      UI.panel(x, y, w, h, 'Neue Welt?');
-      text('Dein alter Spielstand wird überschrieben.', VW / 2, y + 14, COL.ink, 1, 1);
-      if (UI.btn(x + 14, y + h - 26, 90, 16, 'Ja, neu')) { this.screen = 'main'; this.newWorld(); }
-      if (UI.btn(x + w - 104, y + h - 26, 90, 16, 'Abbrechen')) this.screen = 'main';
+    if (this.screen === 'newworld') {
+      const w = 260, h = 128, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+      UI.panel(x, y, w, h, 'Neue Welt');
+      const mode = this.newMode || 'survival';
+      text('Spielmodus', x + 14, y + 14, COL.dim, 1, 0);
+      if (UI.btn(x + 80, y + 10, 80, 15, 'Überleben')) this.newMode = 'survival';
+      if (UI.btn(x + 166, y + 10, 80, 15, 'Kreativ')) this.newMode = 'creative';
+      ctx.fillStyle = '#ffd76a'; ctx.fillRect(mode === 'creative' ? x + 166 : x + 80, y + 26, 80, 2);
+      text(mode === 'creative' ? 'Unendlich Blöcke, fliegen, keine Gefahr' : 'Sammeln, bauen, Bosse besiegen', VW / 2, y + 34, COL.ink, 1, 1);
+      text('Seed', x + 14, y + 52, COL.dim, 1, 0);
+      TextIn.draw(x + 80, y + 48, 166, 'seed', 'leer = zufällig');
+      if (this.hasSave) text('Dein alter Spielstand wird überschrieben!', VW / 2, y + 72, '#ff9c7a', 1, 1);
+      if (UI.btn(x + 14, y + h - 26, 110, 16, 'Welt erschaffen')) {
+        const sv = (TextIn.val.seed || '').trim();
+        let seed = 0;
+        if (sv) { seed = /^-?\d+$/.test(sv) ? (parseInt(sv, 10) | 0) : [...sv].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 7); if (!seed) seed = 1; }
+        this.screen = 'main'; TextIn.field = null; this.newMode = mode; this.newWorld(seed || undefined);
+      }
+      if (UI.btn(x + w - 104, y + h - 26, 90, 16, 'Abbrechen') || kp.Escape) { this.screen = 'main'; TextIn.field = null; }
       return;
     }
     const signs = [];
     if (this.hasSave) signs.push(['Weiterspielen', 'Tag ' + this.info.day + ' · Bosse ' + this.info.bosses + '/4', () => this.continueGame()]);
-    signs.push(['Neue Welt', null, () => { if (this.hasSave) this.screen = 'confirm'; else this.newWorld(); }]);
+    signs.push(['Neue Welt', null, () => { this.screen = 'newworld'; this.newMode = 'survival'; TextIn.val.seed = ''; }]);
     signs.push(['Mehrspieler', null, () => { this.screen = 'mp'; this.mpErr = null; this.scanStarted = false; }]);
     signs.push(['Steuerung', null, () => { this.screen = 'controls'; }]);
     signs.push(['Optionen', null, () => { this.screen = 'options'; }]);

@@ -60,6 +60,16 @@ ipcMain.on('cfg:set', (e, c) => saveCfg(Object.assign(loadCfg(), c)));
 ipcMain.on('quit', () => { if (game) game.close(); else app.quit(); });
 ipcMain.on('minimize', () => { if (launcher) launcher.minimize(); });
 ipcMain.on('open-saves', () => shell.openPath(app.getPath('userData')));
+// F2: Bildschirmfotos landen in Bilder/Peckventure
+ipcMain.handle('shot:save', async (e, name, dataUrl) => {
+  try {
+    const dir = path.join(app.getPath('pictures'), 'Peckventure');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, path.basename(String(name)).replace(/[^\w.\-]/g, '_'));
+    fs.writeFileSync(file, Buffer.from(String(dataUrl).replace(/^data:image\/png;base64,/, ''), 'base64'));
+    return { ok: true, file };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
 
 // ---------- Updates über GitHub-Releases ----------
 const REPO = 'cheatkurtl/peckventure';
