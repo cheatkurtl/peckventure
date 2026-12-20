@@ -20,4 +20,5 @@ contextBridge.exposeInMainWorld('peckDesktop', {
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: cb => ipcRenderer.on('update:progress', (e, p) => cb(p)),
+  onUpdateState: cb => ipcRenderer.on('update:state', (e, st) => cb(st)),
 });

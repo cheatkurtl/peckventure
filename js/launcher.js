@@ -9,6 +9,7 @@ const Launcher = {
   news: [
     ['Version 2.4 - Texturpakete & Shader', '#ffd76a'],
     ['25 Texturpakete, 25 Shader, eigene Pakete laden', '#f3e3c3'],
+    ['2.4.1: Updates direkt im Launcher', '#f3e3c3'],
     ['2.3: Kreativmodus, Befehle, F1/F2/F3/F5', '#f3e3c3'],
     ['· Bäume an der Wurzel fällen', '#a8937a'],
     ['· Klettern rund um den Stamm, Gleiten, Tauchen', '#a8937a'],
@@ -120,10 +121,15 @@ const Launcher = {
     try { this.version = await D.version(); } catch (e) {}
     if (this.upd && this.upd.state === 'checking') return;
     this.upd = { state: 'checking' };
-    if (D.onUpdateProgress) D.onUpdateProgress(p => { if (this.upd) this.upd.prog = p; });
+    if (!this.listening) {
+      this.listening = true;
+      if (D.onUpdateProgress) D.onUpdateProgress(p => { if (this.upd) this.upd.prog = p; });
+      if (D.onUpdateState) D.onUpdateState(st => { if (this.upd) this.upd.state = st; });
+    }
     const r = await D.checkUpdate();
     if (r.error) this.upd = { state: 'offline' };
-    else if (r.available) this.upd = { state: 'available', latest: r.latest };
+    else if (r.available) this.upd = { state: 'available', latest: r.latest, notes: r.notes };
+    if (r.available && r.auto) this.installUpdate(); // nur für automatische Tests
     else this.upd = { state: 'current' };
   },
   async installUpdate() {
@@ -155,9 +161,11 @@ const Launcher = {
       ctx.fillStyle = '#0c1a06'; ctx.fillRect(x + 8, by + 22, w - 16, 10);
       ctx.fillStyle = '#9ee07a'; ctx.fillRect(x + 9, by + 23, Math.round((w - 18) * (u.prog || 0)), 8);
       text('Lädt... ' + Math.round((u.prog || 0) * 100) + ' %', x + w / 2, by + 24, '#e9ffd8', 1, 1, '#0c1a06');
-    } else if (u.state === 'installing') text('Installer startet...', x + w / 2, by + 23, '#e9ffd8', 1, 1);
-    else if (u.state === 'downloaded') text('Heruntergeladen - Ordner geöffnet', x + w / 2, by + 23, '#e9ffd8', 1, 1);
-    else text('Download-Seite geöffnet', x + w / 2, by + 23, '#e9ffd8', 1, 1);
+    } else if (u.state === 'installing') {
+      const dots = '.'.repeat(1 + (Math.floor(Main.menuT / 20) % 3));
+      text('Wird installiert' + dots, x + w / 2, by + 20, '#e9ffd8', 1, 1);
+      text('Peckventure startet gleich neu', x + w / 2, by + 29, '#b8e0a0', 1, 1);
+    }
   },
   winBtn(x, label) {
     const hov = UI.inRect(x, 1, 12, 11);

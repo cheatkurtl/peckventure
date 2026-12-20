@@ -77,48 +77,148 @@ const verNum = v => String(v).replace(/^v/, '').split('.').map(n => parseInt(n, 
 function newer(a, b) { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
 let latestRel = null;
 ipcMain.handle('update:check', async () => {
-  const current = app.getVersion();
+  const current = process.env.PECK_FAKE_VERSION || app.getVersion();
   try {
     const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return { current, error: 'HTTP ' + r.status };
     latestRel = await r.json();
     const latest = String(latestRel.tag_name || '').replace(/^v/, '');
-    return { current, latest, available: newer(latest, current), notes: String(latestRel.name || '') };
+    return { current, latest, available: newer(latest, current), notes: String(latestRel.name || ''), auto: process.env.PECK_AUTO_UPDATE === '1' };
   } catch (e) { return { current, error: e.message }; }
 });
+// Lädt eine Release-Datei mit Fortschritt; prüft die SHA-256-Prüfsumme, wenn GitHub sie mitliefert
+async function downloadAsset(asset, file, onProg) {
+  const crypto = require('crypto');
+  const r = await net.fetch(asset.browser_download_url);
+  if (!r.ok || !r.body) throw new Error('Download fehlgeschlagen (HTTP ' + r.status + ')');
+  const total = asset.size || Number(r.headers.get('content-length')) || 0;
+  const out = fs.createWriteStream(file), hash = crypto.createHash('sha256'), reader = r.body.getReader();
+  let got = 0, lastSent = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    got += value.length; hash.update(value);
+    if (!out.write(Buffer.from(value))) await new Promise(res => out.once('drain', res));
+    if (got - lastSent > 256 * 1024) { lastSent = got; onProg(total ? got / total : 0); }
+  }
+  await new Promise((res, rej) => out.end(err => err ? rej(err) : res()));
+  if (total && got !== total) throw new Error('Download unvollständig');
+  const want = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest || '');
+  if (want && hash.digest('hex') !== want[1].toLowerCase()) { try { fs.unlinkSync(file); } catch (e) {} throw new Error('Prüfsumme stimmt nicht'); }
+  onProg(1);
+}
+function canWrite(dir) { try { fs.accessSync(dir, fs.constants.W_OK); return true; } catch (e) { return false; } }
+// Läuft der Dauerserver, wird er vor dem Update sauber gespeichert/beendet und danach wieder gestartet
+const RESTART_MARK = () => path.join(app.getPath('userData'), 'restart-server-after-update');
+async function pauseServerForUpdate() {
+  if (serverStatus().running) { await stopServer(); try { fs.writeFileSync(RESTART_MARK(), '1'); } catch (e) {} }
+}
+function resumeServerAfterUpdate() {
+  if (!fs.existsSync(RESTART_MARK())) return;
+  try { fs.unlinkSync(RESTART_MARK()); } catch (e) {}
+  startServer().catch(() => {});
+}
+
+// Windows: Prozess über WMI starten. So hängt er nicht an Peckventure und läuft weiter,
+// wenn sich Peckventure für das Update beendet (sonst kann Windows ihn mit beenden).
+function launchDetachedWin(cmdLine) {
+  return new Promise(res => {
+    const ps1 = path.join(os.tmpdir(), 'peckventure-launch.ps1');
+    fs.writeFileSync(ps1, [
+      "$cl = @'", cmdLine, "'@",
+      '$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }',
+      '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cl; ProcessStartupInformation = $si }',
+      'exit [int]$r.ReturnValue',
+    ].join('\r\n'), 'utf8');
+    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], { stdio: 'ignore', windowsHide: true });
+    ps.on('error', () => res(false));
+    ps.on('exit', code => { try { fs.unlinkSync(ps1); } catch (e) {} res(code === 0); });
+  });
+}
+async function launchOutside(file, args) {
+  if (process.platform === 'win32') {
+    const cl = [file].concat(args).map(a => /[\s"]/.test(a) ? '"' + a.replace(/"/g, '') + '"' : a).join(' ');
+    if (await launchDetachedWin(cl)) return;
+  }
+  spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+}
+
+let updating = false;
 ipcMain.handle('update:install', async e => {
   if (!latestRel) return { ok: false, error: 'Keine Update-Info' };
-  const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+  if (updating) return { ok: false, error: 'Update läuft schon' };
+  const portable = process.platform === 'win32' && !!process.env.PORTABLE_EXECUTABLE_FILE;
   const want = process.platform === 'win32' ? (portable ? /portable\.exe$/i : /Setup.*\.exe$/i) : /Linux.*\.tar\.gz$/i;
   const asset = (latestRel.assets || []).find(a => want.test(a.name));
-  if (!asset) { shell.openExternal(latestRel.html_url); return { ok: true, opened: true }; }
+  if (!asset) return { ok: false, error: 'Keine passende Datei im Release' };
+  const prog = p => { try { e.sender.send('update:progress', p); } catch (err) {} };
+  const say = st => { try { e.sender.send('update:state', st); } catch (err) {} };
+  updating = true;
   try {
-    const dir = process.platform === 'win32' && !portable ? os.tmpdir() : app.getPath('downloads');
-    const file = path.join(dir, asset.name);
-    const r = await net.fetch(asset.browser_download_url);
-    if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
-    const total = asset.size || Number(r.headers.get('content-length')) || 0;
-    const out = fs.createWriteStream(file);
-    const reader = r.body.getReader();
-    let got = 0, lastSent = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      got += value.length;
-      if (!out.write(Buffer.from(value))) await new Promise(res => out.once('drain', res));
-      if (got - lastSent > 512 * 1024) { lastSent = got; e.sender.send('update:progress', total ? got / total : 0); }
-    }
-    await new Promise(res => out.end(res));
-    e.sender.send('update:progress', 1);
+    // --- Windows, installierte Version: Installer still ausführen, danach startet Peckventure neu ---
     if (process.platform === 'win32' && !portable) {
-      // Installer starten und beenden, damit er die Dateien ersetzen kann
-      await shell.openPath(file);
-      setTimeout(() => app.quit(), 800);
+      const file = path.join(os.tmpdir(), 'peckventure-update-' + asset.name);
+      await downloadAsset(asset, file, prog);
+      say('installing');
+      await pauseServerForUpdate();
+      await launchOutside(file, ['/S', '--updated', '--force-run']);
+      setTimeout(() => app.exit(0), 400);
       return { ok: true, installing: true };
     }
-    shell.showItemInFolder(file);
-    return { ok: true, file: asset.name, folder: true };
-  } catch (err) { return { ok: false, error: err.message }; }
+    // --- Windows, portable EXE: neue EXE neben die alte legen, alte nach dem Beenden löschen ---
+    if (portable) {
+      const old = process.env.PORTABLE_EXECUTABLE_FILE, dir = path.dirname(old);
+      if (!canWrite(dir)) throw new Error('Keine Schreibrechte im Ordner der EXE');
+      const target = path.join(dir, asset.name), tmp = target + '.download';
+      await downloadAsset(asset, tmp, prog);
+      say('installing');
+      await pauseServerForUpdate();
+      const q = s => s.replace(/"/g, '');
+      const bat = path.join(os.tmpdir(), 'peckventure-update.cmd'), log = path.join(os.tmpdir(), 'peckventure-update.log');
+      fs.writeFileSync(bat, [
+        '@echo off', 'set n=0', `echo %date% %time% Update gestartet > "${q(log)}"`,
+        ':wait', 'set /a n+=1', 'ping -n 2 127.0.0.1 >nul',
+        `tasklist /FI "PID eq ${process.pid}" 2>nul | find "${process.pid}" >nul && if %n% lss 60 goto wait`,
+        `move /Y "${q(tmp)}" "${q(target)}" >nul 2>&1 || if %n% lss 60 goto wait`,
+        ':del',
+        `if /I not "${q(old)}"=="${q(target)}" del /F /Q "${q(old)}" >nul 2>&1`,
+        `if /I not "${q(old)}"=="${q(target)}" if exist "${q(old)}" if %n% lss 60 (set /a n+=1 & ping -n 2 127.0.0.1 >nul & goto del)`,
+        `echo %date% %time% fertig, starte neue Version >> "${q(log)}"`,
+        `start "" "${q(target)}"`,
+        '(goto) 2>nul & del "%~f0"',
+      ].join('\r\n'));
+      await launchOutside(process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe', ['/d', '/c', bat]);
+      setTimeout(() => app.exit(0), 400);
+      return { ok: true, installing: true };
+    }
+    // --- Linux: Archiv entpacken, Programmordner nach dem Beenden austauschen, neu starten ---
+    const appDir = path.dirname(process.execPath), parent = path.dirname(appDir);
+    if (!canWrite(parent) || !canWrite(appDir)) throw new Error('Keine Schreibrechte im Programmordner');
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'peckventure-update-'));
+    const file = path.join(work, asset.name);
+    await downloadAsset(asset, file, prog);
+    say('installing');
+    const { spawnSync } = require('child_process');
+    const x = spawnSync('tar', ['-xzf', file, '-C', work]);
+    const newApp = path.join(work, 'Peckventure-Installer', 'app');
+    if (x.status !== 0 || !fs.existsSync(path.join(newApp, 'peckventure'))) throw new Error('Archiv konnte nicht entpackt werden');
+    await pauseServerForUpdate();
+    const sq = s => "'" + s.replace(/'/g, "'\\''") + "'";
+    const sh = path.join(work, 'update.sh');
+    fs.writeFileSync(sh, [
+      '#!/bin/sh',
+      `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done`,
+      `APP=${sq(appDir)}; NEW=${sq(newApp)}`,
+      'rm -rf "$APP.new" "$APP.old"',
+      'cp -r "$NEW" "$APP.new" && mv "$APP" "$APP.old" && mv "$APP.new" "$APP" && rm -rf "$APP.old"',
+      'chmod +x "$APP/peckventure" "$APP/peckventure-start.sh" "$APP/chrome_crashpad_handler" 2>/dev/null',
+      `rm -rf ${sq(work)}`,
+      'if [ -x "$APP/peckventure-start.sh" ]; then exec "$APP/peckventure-start.sh"; else exec "$APP/peckventure"; fi',
+    ].join('\n'), { mode: 0o755 });
+    spawn('sh', [sh], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.exit(0), 400);
+    return { ok: true, installing: true };
+  } catch (err) { updating = false; return { ok: false, error: err.message }; }
 });
 ipcMain.handle('app:version', () => app.getVersion());
 
@@ -265,6 +365,6 @@ if (process.argv.includes('--server')) {
 } else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { const w = game || launcher; if (w) { if (w.isMinimized()) w.restore(); w.focus(); } });
-  app.whenReady().then(() => process.argv.includes('--selftest') ? selfTest() : createLauncher());
+  app.whenReady().then(() => { if (process.argv.includes('--selftest')) return selfTest(); resumeServerAfterUpdate(); createLauncher(); });
   app.on('window-all-closed', () => app.quit());
 }
