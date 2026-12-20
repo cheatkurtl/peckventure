@@ -35,7 +35,7 @@ export const MP = {
         if (m.t === 'error') { clearTimeout(timer); fail(m.msg); return; }
         if (m.t === 'welcome' && !settled) {
           settled = true; clearTimeout(timer);
-          this.ws = ws; this.on = true; this.isHost = !!m.host; this.id = m.id; this.name = name;
+          this.ws = ws; this.on = true; this.isHost = !!m.host; this.dedicated = !!m.dedicated; this.server = m.server || ''; this.id = m.id; this.name = name;
           this.ready = this.isHost; this.peers.clear(); this.chat = []; this.pending = []; this.outBlocks = [];
           resolve(m);
           return;
@@ -62,7 +62,7 @@ export const MP = {
   receive(m) {
     if (m.t === 'world') { if (this.handlers.world) this.handlers.world(m); return; }
     if (m.t === 'need-world') { if (this.isHost && this.handlers.needWorld) this.handlers.needWorld(m); return; }
-    if (m.t === 'hostgone') { toast('Der Host hat die Welt geschlossen.', '#ff9c7a'); return; }
+    if (m.t === 'hostgone') { toast(this.dedicated ? 'Der Server wurde beendet.' : 'Der Host hat die Welt geschlossen.', '#ff9c7a'); return; }
     // solange die Welt noch lädt: zwischenspeichern
     if (!this.ready) { this.pending.push(m); return; }
     this.apply(m);
@@ -172,7 +172,7 @@ function probe(host, port, ms) {
     const t = setTimeout(() => fin(null), ms);
     try { ws = new WebSocket('ws://' + host + ':' + port); } catch (e) { fin(null); return; }
     ws.onopen = () => { try { ws.send(JSON.stringify({ t: 'ping' })); } catch (e) { fin(null); } };
-    ws.onmessage = ev => { let m = null; try { m = JSON.parse(ev.data); } catch (e) {} fin(m && m.t === 'pong' ? { host, name: m.name || '', players: m.players || 0, max: m.max || 8, open: !!m.open, proto: m.proto } : null); };
+    ws.onmessage = ev => { let m = null; try { m = JSON.parse(ev.data); } catch (e) {} fin(m && m.t === 'pong' ? { host, name: m.name || '', players: m.players || 0, max: m.max || 8, open: !!m.open, proto: m.proto, dedicated: !!m.dedicated } : null); };
     ws.onerror = ws.onclose = () => fin(null);
   });
 }
