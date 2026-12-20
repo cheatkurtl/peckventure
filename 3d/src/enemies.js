@@ -10,6 +10,7 @@ import { G, addItem, canAdd, toast, floatText, Parts, stat, shake } from './stat
 import { buildEnemy, buildKuno } from './models.js';
 import { iconTexture } from './icons.js';
 import { hurtPlayer } from './player.js';
+import { BOSS_INFO } from './bosses.js';
 
 export const ETYPES = {
   beetle: { n: 'Borkenkäfer', hp: 22, dmg: 8, hw: 0.24, h: 0.36, spd: 1.3, ai: 'walk', drops: [['chitin', 1, 2, 0.85], ['larve', 1, 1, 0.15]], blood: '#8b5a30' },
@@ -240,7 +241,7 @@ export function projsUpdate(dt, P) {
     p.m.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz);
     if (p.kind === 'wind') { p.m.rotation.z += 0.3; p.m.scale.setScalar(1 + Math.sin(p.life * 0.3) * 0.2); }
     if (World.solidAt(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) && p.kind !== 'wind') { p.life = 0; Parts.burst(p.x, p.y, p.z, '#c9b08a', 4, 1.5); }
-    if (!P.dead && Math.hypot(P.x - p.x, P.y + 0.25 - p.y, P.z - p.z) < 0.5) { hurtPlayer(P, p.dmg, { x: p.x - p.vx, z: p.z - p.vz }); p.life = 0; }
+    if (!P.dead && Math.hypot(P.x - p.x, P.y + 0.25 - p.y, P.z - p.z) < 0.5) { hurtPlayer(P, p.dmg, { x: p.x - p.vx, z: p.z - p.vz }, G.boss && G.boss.alive ? { kind: 'boss', name: BOSS_INFO[G.boss.kind].name } : { kind: 'proj', name: p.kind === 'wind' ? 'einem Windstoß' : 'einer Feder' }); p.life = 0; }
   }
   for (const p of G.projs) if (p.life <= 0) { G.scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); }
   G.projs = G.projs.filter(p => p.life > 0);

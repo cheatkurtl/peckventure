@@ -280,7 +280,7 @@ export const UI = {
     if (P.dead) {
       ctx.fillStyle = `rgba(30,6,6,${Math.min(0.6, P.deadT / 80).toFixed(2)})`; ctx.fillRect(0, 0, VW, VH);
       if (P.deadT > 40) {
-        text('Du bist vom Ast gefallen...', VW / 2, VH / 2 - 20, '#ff8a7a', 2, 1, '#000');
+        text(P.deathMsg || 'Du bist vom Ast gefallen...', VW / 2, VH / 2 - 20, '#ff8a7a', 2, 1, '#000');
         if (P.deadT > 90) text('Klicke oder drücke Leertaste, um aufzuwachen', VW / 2, VH / 2 + 6, COL.ink, 1, 1, '#000');
       }
     }
@@ -576,7 +576,7 @@ export const UI = {
       if (this.btn(x + w - 46, ry + 1, 38, 14, done ? 'Morgen' : 'Tausch', { disabled: !ok })) this.trade(P, tr);
     });
   },
-  blocking() { return this.inv || this.map || this.shop; },
+  blocking() { return this.inv || this.map || this.shop || this.chatOpen; },
 };
 export function isNightT() { return G.time < 0.22 || G.time > 0.79; }
 void ARMORS; void OPAQ; void mixHex; void kp;

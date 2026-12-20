@@ -14,8 +14,34 @@ import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, p
 import { trySummon, BOSS_INFO } from './bosses.js';
 import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
 import { Menu3D } from './menu.js';
+import { MP, MP_PORT } from './mp.js';
 
-const VERSION = '2.0';
+// ---------- Texteingabe (Name, Adresse, Chat) ----------
+const TextIn = {
+  field: null, val: {}, max: { chat: 100, name: 16, addr: 40 }, enter: null, esc: null,
+  focus(k) { this.field = k; this.enter = this.esc = null; },
+  draw(x, y, w, k, ph) {
+    const foc = this.field === k, v = this.val[k] || '';
+    ctx.fillStyle = COL.wood0; ctx.fillRect(x - 1, y - 1, w + 2, 15);
+    ctx.fillStyle = foc ? '#2a1a10' : '#1e130c'; ctx.fillRect(x, y, w, 13);
+    if (v) text(v + (foc && (Date.now() >> 9) % 2 ? '_' : ''), x + 4, y + 3, COL.ink, 1, 0);
+    else text(foc ? '_' : ph, x + 4, y + 3, '#6a5a48', 1, 0);
+    if (mouse.lp) { if (mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + 13) this.focus(k); else if (foc && k !== 'chat') this.field = null; }
+  },
+};
+addEventListener('keydown', e => {
+  const k = TextIn.field;
+  if (!k) return;
+  let v = TextIn.val[k] || '';
+  if (e.key === 'Backspace') { v = v.slice(0, -1); e.preventDefault(); }
+  else if (e.key === 'Enter') TextIn.enter = k;
+  else if (e.key === 'Escape') TextIn.esc = k;
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { navigator.clipboard && navigator.clipboard.readText().then(t => { TextIn.val[k] = ((TextIn.val[k] || '') + t.trim()).slice(0, TextIn.max[k] || 24); }).catch(() => {}); }
+  else if (e.key.length === 1 && v.length < (TextIn.max[k] || 24)) { v += e.key; e.preventDefault(); }
+  TextIn.val[k] = v;
+});
+
+const VERSION = '2.1';
 const DESKTOP = !!window.peckDesktop;
 
 // ---------- IndexedDB ----------
@@ -156,6 +182,23 @@ const hooks = {
   },
 };
 
+function mpSetup() {
+  MP.handlers.mapAround = (x, z) => UI.mapUpdateAround(x, z);
+  MP.handlers.timeMsg = () => ({ t: 'time', time: G.time, day: G.day, rain: Weather.target });
+  MP.handlers.weather = r => { Weather.target = r || 0; };
+  MP.handlers.needWorld = m => {
+    MP.send({ t: 'world', to: m.id, world: World.serialize(), meta: { seed: World.seed, spawn: World.spawn, rooms: World.rooms }, time: G.time, day: G.day, rain: Weather.target });
+    toast(m.name + ' kommt dazu...', '#9ee07a');
+  };
+  MP.handlers.world = m => Main.receiveWorld(m);
+  MP.handlers.lost = () => {
+    if (Main.state === 'menu') return;
+    if (MP.isHost) { toast('Mehrspieler-Verbindung beendet.', '#ff9c7a'); return; }
+    Main.mpErr = 'Die Verbindung zum Host wurde getrennt.';
+    Main.toMenu(); Main.screen = 'mp';
+  };
+}
+
 export const Main = {
   state: 'menu', screen: 'main', paused: false, pauseScreen: 'main', gen: null, genMsg: '', genP: 0, tip: TIPS[0], tipT: 0,
   hasSave: false, info: null, savedFlash: 0, autosaveT: 0, last: 0, acc: 0, menuT: 0, logo: null,
@@ -166,7 +209,8 @@ export const Main = {
     G.scene = R.scene;
     Parts.init(R.scene);
     Weather.init(R.scene);
-    UI.init(); Ach.load();
+    UI.init(); Ach.load(); mpSetup();
+    TextIn.val.name = opts.mpName || ('Specht' + (100 + Math.floor(Math.random() * 900))); TextIn.val.addr = opts.mpAddr || '';
     Menu3D.build();
     const bg = this.makeMenuBg(); Menu3D.scene.background = bg;
     this.menuPass();
@@ -261,7 +305,7 @@ export const Main = {
     attachModel(G.P);
     NPC.init();
     UI.buildMap();
-    World.onChange = (x, y, z) => UI.mapUpdateAround(x, z);
+    World.onChange = (x, y, z, id) => { UI.mapUpdateAround(x, z); MP.queueBlock(x, y, z, id); };
     // Startblick: Kamera mit freiem Raum dahinter
     cam.pitch = -0.2; cam.cx = 0; cam.curDist = 0;
     let best = 0, bestD = -1;
@@ -277,8 +321,94 @@ export const Main = {
     this.gamePass();
     Snd.setTrack('day');
     this.lock();
+    if (this.mpJoin) {
+      const m = this.mpJoin; this.mpJoin = null;
+      G.time = m.time; G.day = m.day; Weather.target = m.rain || 0;
+      G.title = null; titleCard('Mehrspieler', 'Willkommen in der Welt deines Freundes', '#9ee07a');
+      MP.ready = true; MP.flushPending();
+    }
+  },
+  // ---------- Mehrspieler ----------
+  async openToFriends() {
+    if (!DESKTOP || !window.peckDesktop.mpHost) { toast('Hosten geht nur in der Desktop-App.', '#ff9c7a'); return; }
+    const r = await window.peckDesktop.mpHost(MP_PORT);
+    if (!r.ok) { toast('Server-Fehler: ' + r.error, '#ff6a5a'); return; }
+    try { await MP.connect('ws://127.0.0.1:' + r.port, TextIn.val.name || 'Host', true); }
+    catch (e) { toast('Server-Fehler: ' + e.message, '#ff6a5a'); window.peckDesktop.mpStop(); return; }
+    MP.ips = r.ips; MP.port = r.port;
+    MP.say(null, 'Welt geöffnet! Freunde verbinden sich mit: ' + (r.ips[0] || 'deiner IP') + (r.port !== MP_PORT ? ':' + r.port : ''), '#9ee07a');
+    toast('Welt ist offen für Freunde im Netzwerk.', '#9ee07a');
+    Snd.play('lvl');
+  },
+  async joinGame() {
+    let addr = (TextIn.val.addr || '').trim().replace(/^wss?:\/\//, '');
+    const name = (TextIn.val.name || '').trim() || 'Specht';
+    if (!addr) { this.mpErr = 'Bitte die Adresse des Hosts eingeben.'; return; }
+    opts.mpName = name; opts.mpAddr = addr; saveOpts();
+    if (!/:\d+$/.test(addr)) addr += ':' + MP_PORT;
+    this.mpErr = null;
+    this.state = 'loading'; this.loadPhase = 'wait'; this.genMsg = 'Verbinde mit ' + addr; this.genP = 0.05;
+    try { await MP.connect('ws://' + addr, name, false); }
+    catch (e) { this.state = 'menu'; this.screen = 'mp'; this.mpErr = e.message + (location.protocol === 'https:' ? ' (im Browser über https nicht möglich - nutze die Desktop-App)' : ''); return; }
+    this.genMsg = 'Welt wird empfangen'; this.genP = 0.2;
+  },
+  receiveWorld(m) {
+    this.genMsg = 'Welt wird aufgebaut'; this.genP = 0.5;
+    setTimeout(() => {
+      try {
+        World.deserialize(m.world, m.meta);
+        this.fresh = true; this.mpJoin = m;
+        this.loadPhase = 'mesh'; this.genMsg = 'Wald wird aufgebaut';
+      } catch (e) { console.error(e); MP.close(); this.state = 'menu'; this.screen = 'mp'; this.mpErr = 'Welt konnte nicht geladen werden.'; }
+    }, 30);
+  },
+  leaveMP() {
+    if (MP.isHost && DESKTOP && window.peckDesktop.mpStop) window.peckDesktop.mpStop();
+    MP.close();
+  },
+  drawMPMenu() {
+    const w = 270, h = 160, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2 + 20);
+    UI.panel(x, y, w, h, 'Mehrspieler');
+    text('Dein Name', x + 12, y + 14, COL.dim, 1, 0);
+    TextIn.draw(x + 90, y + 10, w - 102, 'name', 'Specht');
+    text('Adresse', x + 12, y + 34, COL.dim, 1, 0);
+    TextIn.draw(x + 90, y + 30, w - 102, 'addr', 'z. B. 192.168.0.20');
+    if (UI.btn(x + 90, y + 50, w - 102, 16, 'Beitreten') || TextIn.enter === 'addr') { TextIn.enter = null; TextIn.field = null; this.joinGame(); }
+    if (this.mpErr) wrapText(this.mpErr, w - 24).slice(0, 2).forEach((l, i) => text(l, x + w / 2, y + 72 + i * 9, '#ff8a7a', 1, 1));
+    const hint = DESKTOP ? 'Selbst hosten: Welt starten, Esc drücken und "Für Freunde öffnen" wählen. Alle müssen im selben Netzwerk sein (oder Port ' + MP_PORT + ' freigeben).' : 'Hosten geht nur in der Desktop-App. Beitreten klappt, wenn der Host im selben Netzwerk ist.';
+    wrapText(hint, w - 24).slice(0, 4).forEach((l, i) => text(l, x + 12, y + 96 + i * 9, COL.dim, 1, 0));
+    if (UI.btn(x + w / 2 - 50, y + h - 20, 100, 14, 'Zurück') || TextIn.esc) { TextIn.esc = null; TextIn.field = null; this.screen = 'main'; return true; }
+    return false;
+  },
+  drawChat() {
+    if (!MP.on) return;
+    const now = performance.now(), open = UI.chatOpen;
+    const list = MP.chat.filter(c => open || now - c.t < 10000).slice(-7);
+    let y = VH - 56 - (open ? 16 : 0);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const c = list[i], a = open ? 1 : Math.min(1, (10000 - (now - c.t)) / 1500);
+      const line = (c.name ? c.name + ': ' : '') + c.msg;
+      const tw = Math.min(textW(line) + 6, VW * 0.55);
+      ctx.globalAlpha = a * 0.55; ctx.fillStyle = '#120a06'; ctx.fillRect(4, y - 2, tw, 11); ctx.globalAlpha = a;
+      text(line, 7, y, c.col || COL.ink, 1, 0); y -= 11;
+    }
+    ctx.globalAlpha = 1;
+    if (open) { TextIn.draw(4, VH - 58, Math.min(260, VW * 0.5), 'chat', 'Nachricht... (Enter senden, Esc schließen)'); }
+    // Namensschilder
+    for (const p of MP.peers.values()) {
+      const R2 = p.P; if (!R2 || !R2.model || !R2.model.root.visible) continue;
+      const d = Math.hypot(R2.x - G.P.x, R2.y - G.P.y, R2.z - G.P.z);
+      if (d > 48) continue;
+      const sp = UI.project(R2.x, R2.y + 0.95, R2.z); if (!sp) continue;
+      const tw = textW(p.name) + 6;
+      ctx.globalAlpha = 0.6; ctx.fillStyle = '#120a06'; ctx.fillRect(Math.round(sp[0] - tw / 2), Math.round(sp[1] - 2), tw, 11); ctx.globalAlpha = 1;
+      text(p.name, Math.round(sp[0]), Math.round(sp[1]), '#ffe9c0', 1, 1);
+    }
+    // Status unter der Uhr
+    text((MP.isHost ? 'Offen' + (MP.ips[0] ? ': ' + MP.ips[0] : ' im Netzwerk') : 'Mehrspieler') + ' · ' + (MP.peers.size + 1) + ' Spieler', VW - 8, 122, '#9ee07a', 1, 2, '#000');
   },
   async save(silent) {
+    if (MP.on && !MP.isHost) { if (!silent) toast('Im Mehrspieler speichert der Host die Welt.', '#ffb070'); return; }
     const P = G.P;
     if (!P || P.dead) return;
     const data = {
@@ -296,6 +426,7 @@ export const Main = {
     const P = G.P;
     P.spawn = [tg.x, tg.y + 1, tg.z];
     const near = G.enemies.some(e => e.type !== 'goldbeetle' && Math.hypot(e.x - P.x, e.z - P.z) < 14);
+    if (MP.on && !MP.isHost && isNightT()) { toast('Schlafhöhle gewählt. Die Nacht überspringen kann nur der Host.', '#ffe08a'); return; }
     if (isNightT() && !G.boss && !near && !G.sleepT) { G.sleepT = 150; Snd.play('heal'); stat('slept'); }
     else if (isNightT()) { toast(G.boss ? 'Du kannst nicht schlafen, solange ein Boss wütet.' : 'Feinde in der Nähe - an Schlaf ist nicht zu denken.', '#ff9c7a'); Snd.play('fail'); }
     else { toast('Schlafhöhle gewählt: Hier wachst du künftig auf. Nachts kannst du hier schlafen.', '#ffe08a'); Snd.play('heal'); }
@@ -306,7 +437,7 @@ export const Main = {
     if (++this.tipT > 60 * 8) { this.tipT = 0; this.tip = pick(TIPS); }
     if (this.savedFlash > 0) this.savedFlash--;
     if (this.state === 'loading') { this.loadingUpdate(); return; }
-    if (this.state === 'menu') { if (kp.Escape && this.screen !== 'main') this.screen = 'main'; return; }
+    if (this.state === 'menu') { if (kp.Escape && this.screen !== 'main') { this.screen = 'main'; TextIn.field = null; } return; }
     this.gameUpdate(dt);
   },
   loadingUpdate() {
@@ -328,6 +459,14 @@ export const Main = {
   },
   gameUpdate(dt) {
     const P = G.P;
+    if (UI.chatOpen) {
+      if (TextIn.enter === 'chat') { MP.sendChat(TextIn.val.chat || ''); UI.chatOpen = false; }
+      else if (TextIn.esc === 'chat' || !MP.on) UI.chatOpen = false;
+      if (!UI.chatOpen) { TextIn.field = null; TextIn.enter = TextIn.esc = null; this.lock(); }
+      for (const k in kp) kp[k] = false;
+    } else if (MP.on && (kp.KeyT || kp.Enter) && !UI.blocking() && !this.paused) {
+      UI.chatOpen = true; TextIn.focus('chat'); TextIn.val.chat = ''; kp.KeyT = kp.Enter = false;
+    }
     if (kp.Escape) {
       if (UI.map) UI.map = false;
       else if (UI.shop) UI.shop = false;
@@ -387,6 +526,7 @@ export const Main = {
     if (G.frame % 60 === 0) Ach.check();
     updateCamera(P, dt);
     playerVisual(P, dt);
+    MP.tick(P, dt);
     // Musik
     const under = P.y < World.surfaceY(P.x, P.z) - 10;
     Snd.setTrack(G.boss && G.boss.state !== 'flee' ? 'boss' : under ? 'cave' : night ? 'night' : 'day');
@@ -458,6 +598,7 @@ export const Main = {
     if (R.uniforms.uUnder.value) { ctx.fillStyle = 'rgba(20,60,120,0.25)'; ctx.fillRect(0, 0, VW, VH); }
     UI.drawHUD(P);
     this.drawAchPopups();
+    this.drawChat();
     if (opts.fps3) text((this.fps || '--') + ' FPS' + (R.dynScale < 1 ? ' · ' + Math.round(R.dynScale * 100) + '%' : ''), 6, VH - 12, !this.fps || this.fps >= 50 ? '#9fdc7a' : this.fps >= 30 ? '#ffd76a' : '#ff7a6a', 1, 0);
     if (UI.shop && !UI.inv) { UI.drawShop(P); UI.drawTooltip(P); }
     if (UI.inv) { UI.drawInventory(P, hooks); UI.drawTooltip(P); }
@@ -497,13 +638,25 @@ export const Main = {
     if (this.pauseScreen === 'controls') { if (this.drawControls()) this.pauseScreen = 'main'; return; }
     if (this.pauseScreen === 'options') { if (this.drawOptions()) this.pauseScreen = 'main'; return; }
     if (this.pauseScreen === 'ach') { if (this.drawAch()) this.pauseScreen = 'main'; return; }
-    const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }], ['Speichern', () => this.save()], ['Speichern & Menü', async () => { await this.save(); this.toMenu(); }]];
+    const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }]];
+    if (MP.on && !MP.isHost) items.push(['Welt verlassen', () => this.toMenu()]);
+    else {
+      if (DESKTOP && !MP.on) items.push(['Für Freunde öffnen', () => { this.openToFriends(); this.paused = false; this.lock(); }]);
+      items.push(['Speichern', () => this.save()], ['Speichern & Menü', async () => { await this.save(); this.toMenu(); }]);
+    }
     if (DESKTOP) items.push(['Spiel beenden', async () => { await this.save(true); window.peckDesktop.quit(); }]);
     const w = 150, h = items.length * 20 + 26, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
     UI.panel(x, y, w, h, 'Pause');
     items.forEach(([l, f], i) => { if (UI.btn(x + 12, y + 12 + i * 20, w - 24, 16, l)) f(); });
+    if (MP.on && MP.isHost) {
+      const ip = (MP.ips.length ? MP.ips.join(' / ') : 'keine Netzwerk-IP gefunden') + (MP.port !== MP_PORT ? ':' + MP.port : '');
+      text('Freunde verbinden sich mit: ' + ip, VW / 2, y + h + 8, '#9ee07a', 1, 1, '#000');
+      text((MP.peers.size + 1) + ' Spieler in der Welt', VW / 2, y + h + 18, COL.ink, 1, 1, '#000');
+    }
   },
   toMenu() {
+    if (MP.on) this.leaveMP();
+    UI.chatOpen = false; TextIn.field = null;
     this.state = 'menu'; this.screen = 'main'; this.paused = false; this.unlock();
     for (const e of G.enemies.slice()) removeEnemy(e);
     if (G.boss) G.boss.remove();
@@ -594,6 +747,7 @@ export const Main = {
     if (this.screen === 'controls') { if (this.drawControls()) this.screen = 'main'; return; }
     if (this.screen === 'options') { if (this.drawOptions()) this.screen = 'main'; return; }
     if (this.screen === 'ach') { if (this.drawAch()) this.screen = 'main'; return; }
+    if (this.screen === 'mp') { this.drawMPMenu(); return; }
     if (this.screen === 'confirm') {
       const w = 230, h = 70, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
       UI.panel(x, y, w, h, 'Neue Welt?');
@@ -605,6 +759,7 @@ export const Main = {
     const signs = [];
     if (this.hasSave) signs.push(['Weiterspielen', 'Tag ' + this.info.day + ' · Bosse ' + this.info.bosses + '/4', () => this.continueGame()]);
     signs.push(['Neue Welt', null, () => { if (this.hasSave) this.screen = 'confirm'; else this.newWorld(); }]);
+    signs.push(['Mehrspieler', null, () => { this.screen = 'mp'; this.mpErr = null; }]);
     signs.push(['Steuerung', null, () => { this.screen = 'controls'; }]);
     signs.push(['Optionen', null, () => { this.screen = 'options'; }]);
     signs.push(['Erfolge', Ach.count() + '/' + ACH3.length, () => { this.screen = 'ach'; }]);
@@ -639,6 +794,6 @@ function T_(id) { return T[id]; }
 const leafCols = {};
 function T3col(id) { return leafCols[id] || (leafCols[id] = T[id].map || '#3f8a2e'); }
 
-window.PeckDbg = { cam, look, UI, NPC, Weather, spawnEnemy, trySummon }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
+window.PeckDbg = { cam, look, UI, NPC, Weather, spawnEnemy, trySummon, MP, TextIn }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
 Main.boot();
 void WY; void SEA; void addItem; void countItem; void spawnEnemy; void breakBlock; void BOSS_INFO; void QUESTS; void WATER; void IT; void BEAKS; void ARMORS; void WINGS; void UPG;

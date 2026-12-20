@@ -10,7 +10,8 @@ cp "$ROOT/desktop/package.json" "$ROOT/desktop/package-lock.json" "$B/"
 rm -rf "$B/game" "$B/src" "$B/build" "$B/dist"
 cp -r "$ROOT/desktop/game" "$ROOT/desktop/src" "$ROOT/desktop/build" "$B/"
 cd "$B"
-[ -d node_modules ] || npm ci --no-audit --no-fund
+# immer abgleichen, damit neue Abhängigkeiten (z. B. ws) mitkommen
+npm install --no-audit --no-fund
 npx electron-builder --win nsis portable --x64
 npx electron-builder --linux dir --x64
 python "$ROOT/desktop/scripts/pack-linux.py" "$B/dist/linux-unpacked" "$ROOT/Downloads-Release/Peckventure-Linux-Installer.tar.gz" "$ROOT/desktop"

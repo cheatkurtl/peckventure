@@ -55,6 +55,21 @@ python -m http.server 8765
 | Shift + Mausrad | Kamera-Abstand |
 | Esc | Pause |
 
+## Mehrspieler (3D)
+
+Bis zu 8 Spechte in einer Welt, im selben Netzwerk (LAN/WLAN):
+
+1. **Host:** Welt starten, `Esc` drücken, **„Für Freunde öffnen“** wählen. Das Pausemenü zeigt die IP-Adresse an, mit der sich die anderen verbinden. Beim ersten Mal fragt die Windows-Firewall nach – Zugriff im privaten Netzwerk erlauben.
+2. **Mitspieler:** Im Hauptmenü **Mehrspieler** → Namen und IP des Hosts eingeben → **Beitreten**.
+3. **Chat:** `T` oder `Enter`.
+
+Geteilt werden die Welt mit allen Blockänderungen (auch gefällte Bäume), Positionen und Ausrüstung der Spechte, Tageszeit und Wetter. Gegner und Bosse laufen bei jedem Spieler für sich. Der Host speichert die Welt.
+Über das Internet geht es, wenn der Host Port `24680` (TCP) im Router freigibt.
+
+## Updates
+
+Der Launcher prüft beim Start, ob es auf GitHub eine neuere Version gibt, und bietet ein Update an. Unter Windows lädt er den Installer herunter und startet ihn. Unter Linux landet das neue Archiv im Download-Ordner.
+
 ## Steuerung (2D)
 
 | Taste | Aktion |

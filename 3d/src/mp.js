@@ -1,0 +1,164 @@
+// ============================================================
+//  PECKVENTURE 3D – Mehrspieler (Client-Seite)
+//  Der Host schickt neuen Spielern die Welt, danach werden
+//  Spielerpositionen, Blockänderungen, Tageszeit und Chat geteilt.
+// ============================================================
+/* global Snd, ARMORS, BEAKS, mixHex */
+import { World } from './world.js';
+import { G, toast } from './state.js';
+import { buildWoodpecker } from './models.js';
+import { playerVisual } from './player.js';
+
+export const MP_PORT = 24680;
+const PROTO = 1;
+
+export const MP = {
+  ws: null, on: false, isHost: false, id: 0, peers: new Map(), chat: [], ips: [], port: MP_PORT,
+  applying: false, outBlocks: [], pending: [], ready: false, handlers: {}, sendT: 0, last: '',
+
+  connect(url, name, host) {
+    return new Promise((resolve, reject) => {
+      let ws;
+      try { ws = new WebSocket(url); } catch (e) { reject(new Error('Ungültige Adresse')); return; }
+      let settled = false;
+      const fail = msg => { if (!settled) { settled = true; reject(new Error(msg)); } };
+      const timer = setTimeout(() => { fail('Keine Antwort vom Host.'); try { ws.close(); } catch (e) {} }, 8000);
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', proto: PROTO, name, host: !!host }));
+      ws.onerror = () => fail('Verbindung fehlgeschlagen.');
+      ws.onclose = () => {
+        clearTimeout(timer);
+        fail('Verbindung geschlossen.');
+        if (this.ws === ws) this.closed();
+      };
+      ws.onmessage = ev => {
+        let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (m.t === 'error') { clearTimeout(timer); fail(m.msg); return; }
+        if (m.t === 'welcome' && !settled) {
+          settled = true; clearTimeout(timer);
+          this.ws = ws; this.on = true; this.isHost = !!m.host; this.id = m.id; this.name = name;
+          this.ready = this.isHost; this.peers.clear(); this.chat = []; this.pending = []; this.outBlocks = [];
+          resolve(m);
+          return;
+        }
+        this.receive(m);
+      };
+    });
+  },
+  send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); },
+  close() {
+    const ws = this.ws; this.ws = null;
+    if (ws) { try { ws.close(); } catch (e) {} }
+    this.closed(true);
+  },
+  closed(quiet) {
+    const was = this.on;
+    this.on = false; this.ready = false;
+    for (const p of this.peers.values()) this.removePeer(p);
+    this.peers.clear();
+    if (was && !quiet && this.handlers.lost) this.handlers.lost();
+  },
+
+  // ---------- Empfangen ----------
+  receive(m) {
+    if (m.t === 'world') { if (this.handlers.world) this.handlers.world(m); return; }
+    if (m.t === 'need-world') { if (this.isHost && this.handlers.needWorld) this.handlers.needWorld(m); return; }
+    if (m.t === 'hostgone') { toast('Der Host hat die Welt geschlossen.', '#ff9c7a'); return; }
+    // solange die Welt noch lädt: zwischenspeichern
+    if (!this.ready) { this.pending.push(m); return; }
+    this.apply(m);
+  },
+  flushPending() { const p = this.pending; this.pending = []; for (const m of p) this.apply(m); },
+  apply(m) {
+    switch (m.t) {
+      case 'roster': for (const p of m.list) this.peer(p.id, p.name); break;
+      case 'join': this.peer(m.id, m.name); this.say(null, m.name + ' ist der Welt beigetreten.', '#9ee07a'); Snd.play('bird'); break;
+      case 'left': { const p = this.peers.get(m.id); if (p) { this.removePeer(p); this.peers.delete(m.id); } this.say(null, (m.name || 'Ein Specht') + ' hat die Welt verlassen.', '#ffb070'); break; }
+      case 'p': { const p = this.peer(m.from); p.tgt = m.s; p.seen = performance.now(); if (!p.cur) p.cur = m.s.slice(); break; }
+      case 'b': this.applyBlocks(m.l); break;
+      case 'chat': { const p = this.peers.get(m.from); this.say(p ? p.name : '?', m.msg); Snd.play('ui'); break; }
+      case 'time': if (!this.isHost) { G.time = m.time; G.day = m.day; if (this.handlers.weather) this.handlers.weather(m.rain); } break;
+      case 'peck': { const p = this.peers.get(m.from); if (p) p.peckT = 6; break; }
+    }
+  },
+  peer(id, name) {
+    let p = this.peers.get(id);
+    if (!p) { p = { id, name: name || 'Specht', cur: null, tgt: null, P: null, armor: -1, beak: -1, peckT: 0, seen: performance.now() }; this.peers.set(id, p); }
+    if (name) p.name = name;
+    return p;
+  },
+  removePeer(p) { if (p.P && p.P.model) { G.scene.remove(p.P.model.root); p.P.model.dispose(); } if (p.P && p.P.tongueMesh) G.scene.remove(p.P.tongueMesh); },
+
+  // ---------- Blöcke ----------
+  queueBlock(x, y, z, id) { if (this.on && !this.applying) this.outBlocks.push(x, y, z, id); },
+  queueCells(cells, id) { if (!this.on) return; for (const c of cells) this.outBlocks.push(c[0], c[1], c[2], id); },
+  applyBlocks(l) {
+    const n = l.length / 4;
+    this.applying = true;
+    if (n <= 12) {
+      for (let i = 0; i < l.length; i += 4) World.set(l[i], l[i + 1], l[i + 2], l[i + 3]);
+    } else {
+      // große Änderung (z. B. gefällter Baum): direkt schreiben, einmal neu beleuchten
+      let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+      for (let i = 0; i < l.length; i += 4) {
+        const x = l[i], y = l[i + 1], z = l[i + 2];
+        if (!World.inside(x, y, z)) continue;
+        World.b[World.idx(x, y, z)] = l[i + 3];
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      }
+      if (x1 >= x0) {
+        const cx = (x0 + x1) >> 1, cz = (z0 + z1) >> 1;
+        World.relight(cx, y0 + 6, cz);
+        for (let y = y0 - 1; y <= y1 + 8; y += 8) for (let z = z0 - 8; z <= z1 + 8; z += 8) for (let x = x0 - 8; x <= x1 + 8; x += 8) World.markDirty(x, y, z);
+        if (this.handlers.mapAround) this.handlers.mapAround(cx, cz);
+      }
+    }
+    this.applying = false;
+  },
+
+  // ---------- Chat ----------
+  say(name, msg, col) { this.chat.push({ name, msg: String(msg).slice(0, 120), col, t: performance.now() }); if (this.chat.length > 40) this.chat.shift(); },
+  sendChat(msg) { msg = msg.trim(); if (!msg) return; this.send({ t: 'chat', msg }); this.say(this.name, msg, '#ffe08a'); },
+
+  // ---------- jedes Bild ----------
+  tick(P, dt) {
+    if (!this.on) return;
+    // eigene Position ~15x pro Sekunde
+    if (++this.sendT >= 4 && this.ready) {
+      this.sendT = 0;
+      const f = (P.cling ? 1 : 0) | (P.onGround ? 2 : 0) | (P.swim ? 4 : 0) | (P.gliding ? 8 : 0) | (P.dead ? 16 : 0) | (P.flapT > 0 ? 64 : 0);
+      const s = [+P.x.toFixed(2), +P.y.toFixed(2), +P.z.toFixed(2), +P.yaw.toFixed(2), f, +P.vy.toFixed(1), P.armor, P.beak];
+      const key = s.join(',');
+      if (key !== this.last || (this.idle = (this.idle || 0) + 1) > 15) { this.last = key; this.idle = 0; this.send({ t: 'p', s }); }
+    }
+    if (P.peckT > 0 && !this.pk) this.send({ t: 'peck' });
+    this.pk = P.peckT > 0;
+    if (this.outBlocks.length) { this.send({ t: 'b', l: this.outBlocks }); this.outBlocks = []; }
+    if (this.isHost && G.frame % 120 === 0 && this.handlers.timeMsg) this.send(this.handlers.timeMsg());
+    // Mitspieler bewegen und zeichnen
+    for (const p of this.peers.values()) {
+      if (!p.tgt) continue;
+      if (!p.P) p.P = { x: p.tgt[0], y: p.tgt[1], z: p.tgt[2], vx: 0, vy: 0, vz: 0, yaw: p.tgt[3], hopT: 0, flapT: 0, peckT: 0, iframes: 0 };
+      const R = p.P, s = p.tgt;
+      if (p.armor !== s[6] || p.beak !== s[7] || !R.model) {
+        if (R.model) { G.scene.remove(R.model.root); R.model.dispose(); }
+        p.armor = s[6]; p.beak = s[7];
+        const ar = ARMORS[p.armor] || ARMORS[0], bk = BEAKS[p.beak] || BEAKS[0];
+        R.model = buildWoodpecker(p.armor ? mixHex('#1c1a22', ar.col, 0.5) : null, bk.col);
+        G.scene.add(R.model.root);
+      }
+      const ox = R.x, oz = R.z;
+      const d = Math.hypot(s[0] - R.x, s[1] - R.y, s[2] - R.z);
+      const k = d > 8 ? 1 : 0.25;
+      R.x += (s[0] - R.x) * k; R.y += (s[1] - R.y) * k; R.z += (s[2] - R.z) * k;
+      R.vx = (R.x - ox) / dt; R.vz = (R.z - oz) / dt; R.vy = s[5];
+      R.yaw = s[3];
+      R.cling = s[4] & 1 ? {} : null; R.onGround = !!(s[4] & 2); R.swim = !!(s[4] & 4); R.gliding = !!(s[4] & 8); R.dead = !!(s[4] & 16);
+      R.flapT = s[4] & 64 ? (R.flapT > 1 ? R.flapT - 1 : 14) : 0;
+      if (R.onGround && Math.hypot(R.vx, R.vz) > 0.5) R.hopT++; else R.hopT = 0;
+      R.peckT = p.peckT > 0 ? p.peckT-- : 0;
+      playerVisual(R, dt, true);
+      // verschwundene Verbindungen ausblenden
+      R.model.root.visible = R.model.root.visible && performance.now() - p.seen < 6000;
+    }
+  },
+};

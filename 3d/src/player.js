@@ -10,6 +10,7 @@ import { moveEntity, freeAt, boxHits, inWater, headInWater } from './physics.js'
 import { G, addItem, removeItem, countItem, toast, floatText, shake, stat, Parts, titleCard } from './state.js';
 import { buildWoodpecker } from './models.js';
 import { R } from './render.js';
+import { MP } from './mp.js';
 
 export const REACH = 3.4;
 export const look = { dx: 0, dy: 0 };
@@ -313,6 +314,7 @@ function fellTree(x, y, z, hooks) {
     for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (dx || dz) q.push([cx + dx, cy + 1, cz + dz]);
   }
   for (const [cx, cy, cz] of woodCells) { World.b[World.idx(cx, cy, cz)] = AIR; wood++; n++; seen.add(key(cx, cy, cz)); }
+  MP.queueCells(woodCells, AIR);
   // 2) Laub in der Nähe des Holzes (bis 4 Schritte)
   q = woodCells.map(c => [c[0], c[1], c[2], 0]);
   for (let qi = 0; qi < q.length && leaves < 700; qi++) {
@@ -323,7 +325,7 @@ function fellTree(x, y, z, hooks) {
       const id = World.get(nx, ny, nz);
       if (id === LOOTNEST) { hooks.lootNest(nx, ny, nz); continue; }
       if (RT[id] !== 2 || d >= 4) continue;
-      World.b[World.idx(nx, ny, nz)] = AIR; leaves++; n++;
+      World.b[World.idx(nx, ny, nz)] = AIR; leaves++; n++; MP.queueBlock(nx, ny, nz, AIR);
       if (Math.random() < 0.06) Parts.burst(nx + 0.5, ny + 0.5, nz + 0.5, T[id].map, 2, 1.5, { grav: 1.2, drag: 0.95, life: 80 });
       q.push([nx, ny, nz, d + 1]);
     }
@@ -391,8 +393,27 @@ function tongueUpdate(P, hooks) {
 }
 
 // ---------- Schaden ----------
-export function hurtPlayer(P, dmg, src) {
+// Todesursachen – die Meldung beim Sterben richtet sich danach
+const FALL_MSG = ['Du bist vom Ast gefallen...', 'Zu tief gestürzt. Flügel auf (Leertaste) bremst!', 'Der Waldboden war härter als gedacht.', 'Ein Specht fliegt besser, als er fällt.'];
+const ENEMY_MSG = ['%s hat dich erwischt.', 'Von %s besiegt.', '%s war diesmal schneller.', 'Gegen %s hat es nicht gereicht.'];
+const ART = { 'Borkenkäfer': 'einem Borkenkäfer', 'Käferbrut': 'der Käferbrut', 'Wespe': 'einer Wespe', 'Fledermaus': 'einer Fledermaus', 'Natter': 'einer Natter', 'Marder': 'einem Marder', 'Höhlenspinne': 'einer Höhlenspinne', 'Sperber': 'einem Sperber' };
+const NOM = { 'Borkenkäfer': 'Ein Borkenkäfer', 'Käferbrut': 'Die Käferbrut', 'Wespe': 'Eine Wespe', 'Fledermaus': 'Eine Fledermaus', 'Natter': 'Eine Natter', 'Marder': 'Ein Marder', 'Höhlenspinne': 'Eine Höhlenspinne', 'Sperber': 'Ein Sperber' };
+function deathMessage(cause) {
+  const pickOne = a => a[Math.floor(Math.random() * a.length)];
+  if (!cause || cause.kind === 'fall') return pickOne(FALL_MSG);
+  if (cause.kind === 'boss') return pickOne([cause.name + ' hat dich besiegt.', 'Besiegt von ' + cause.name + '. Versuch es nochmal!', cause.name + ' war zu stark – rüste dich besser aus.']);
+  if (cause.kind === 'proj') return cause.name ? 'Getroffen von ' + cause.name + '.' : 'Ein Geschoss hat dich erwischt.';
+  if (cause.kind === 'enemy') {
+    const t = pickOne(ENEMY_MSG), n = cause.name;
+    return t.startsWith('%s') ? t.replace('%s', NOM[n] || n) : t.replace('%s', ART[n] || n);
+  }
+  if (cause.kind === 'player') return cause.name + ' hat dich gepickt.';
+  return 'Du bist ohnmächtig geworden...';
+}
+export function hurtPlayer(P, dmg, src, cause) {
   if (P.dead || P.iframes > 0 || G.sleepT > 0) return;
+  if (!cause) cause = src && src.n && src.type ? { kind: 'enemy', name: src.n } : src ? { kind: 'proj' } : { kind: 'fall' };
+  P.lastCause = cause;
   const def = ARMORS[P.armor].def;
   dmg = Math.max(1, Math.round(dmg * (1 - def / (def + 25))));
   P.hp -= dmg; P.iframes = 45;
@@ -403,6 +424,7 @@ export function hurtPlayer(P, dmg, src) {
   if (P.hp <= 0) killPlayer(P);
 }
 export function killPlayer(P) {
+  P.deathMsg = deathMessage(P.lastCause);
   P.hp = 0; P.dead = true; P.deadT = 0; P.cling = null; P.tongue = null;
   Snd.play('fail'); stat('deaths');
   Parts.burst(P.x, P.y + 0.3, P.z, '#1c1a22', 20, 3); Parts.burst(P.x, P.y + 0.3, P.z, '#f4f1e8', 10, 3);
@@ -423,13 +445,13 @@ export function respawn(P) {
 // ---------------------------------------------------------
 //  Modell animieren & Kamera
 // ---------------------------------------------------------
-export function playerVisual(P, dt) {
+export function playerVisual(P, dt, remote) {
   const M = P.model; if (!M) return;
   const r = M.root, p = M.p;
-  r.visible = !P.dead && !(cam.fp && !P.cling) && !(P.iframes > 0 && P.iframes < 44 && (P.iframes >> 2) % 2 === 0);
+  r.visible = remote ? !P.dead : !P.dead && !(cam.fp && !P.cling) && !(P.iframes > 0 && P.iframes < 44 && (P.iframes >> 2) % 2 === 0);
   r.position.set(P.x, P.y, P.z);
   // Kamera sehr nah (Wand dahinter): Specht durchsichtig machen
-  const fade = cam.fp ? 1 : clamp((cam.curDist - 0.55) / 0.9, 0.12, 1);
+  const fade = remote || cam.fp ? 1 : clamp((cam.curDist - 0.55) / 0.9, 0.12, 1);
   if (fade !== M.fade) {
     M.fade = fade;
     for (const m of M.mats) { m.transparent = fade < 1; m.opacity = fade; m.depthWrite = fade >= 1; m.needsUpdate = true; }
@@ -470,6 +492,7 @@ export function playerVisual(P, dt) {
   if (P.peckT > 0 && !P.cling && !P.onGround) p.head.rotation.x = -peck * 0.6;
   // Licht
   M.shade(P.x, P.y + 0.3, P.z);
+  if (remote) return;
   // Zunge zeichnen
   if (!P.tongueMesh) {
     P.tongueMesh = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 1), new THREE.MeshBasicMaterial({ color: 0xff8fa8 }));

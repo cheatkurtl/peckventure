@@ -6,4 +6,10 @@ contextBridge.exposeInMainWorld('peckDesktop', {
   quit: () => ipcRenderer.send('quit'),
   minimize: () => ipcRenderer.send('minimize'),
   openSaves: () => ipcRenderer.send('open-saves'),
+  version: () => ipcRenderer.invoke('app:version'),
+  mpHost: port => ipcRenderer.invoke('mp:host', port),
+  mpStop: () => ipcRenderer.invoke('mp:stop'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdateProgress: cb => ipcRenderer.on('update:progress', (e, p) => cb(p)),
 });

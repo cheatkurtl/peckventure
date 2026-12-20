@@ -7,9 +7,9 @@ const Launcher = {
   cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 2.0.2 - viel schneller', '#ffd76a'],
-    ['3x weniger Grafikspeicher, kein Ruckeln', '#f3e3c3'],
-    ['Grafikstufen, FPS-Anzeige (F3), Auto-Auflösung', '#f3e3c3'],
+    ['Version 2.1 - Mehrspieler!', '#ffd76a'],
+    ['Mit Freunden im Netzwerk spielen + Chat (T)', '#f3e3c3'],
+    ['Launcher meldet neue Versionen selbst', '#f3e3c3'],
     ['· Bäume an der Wurzel fällen', '#a8937a'],
     ['· Klettern rund um den Stamm, Gleiten, Tauchen', '#a8937a'],
     ['· 4 Bosse mit zweiter Phase', '#a8937a'],
@@ -27,6 +27,7 @@ const Launcher = {
     Main.cursor = spriteFromMap(['K.....', 'KK....', 'KWK...', 'KWWK..', 'KWWWK.', 'KWWKKK', 'KKWK..', '..KK..'], { K: '#1a0c06', W: '#f3e3c3' });
     Main.readInfo();
     if (window.peckDesktop) { try { Object.assign(this.cfg, await window.peckDesktop.getCfg()); } catch (e) {} }
+    this.checkUpdate();
     Snd.setTrack('menu');
     let last = performance.now(), acc = 0;
     const loop = now => {
@@ -99,8 +100,54 @@ const Launcher = {
       Snd.play('craft'); this.starting = 1; saveOpts();
       setTimeout(() => { if (window.peckDesktop) window.peckDesktop.play(this.cfg); else location.href = this.cfg.mode === '2d' ? 'index.html' : 'peck3d.html'; }, 250);
     }
-    text('v2.0.2 · Windows & Linux', VW - 8, VH - 10, 'rgba(255,233,192,0.6)', 1, 2, false);
+    this.drawUpdate(rx, ry + 140, rw);
+    text('v' + (this.version || '2.1') + ' · Windows & Linux', VW - 8, VH - 10, 'rgba(255,233,192,0.6)', 1, 2, false);
     if (mouse.x >= 0) ctx.drawImage(Main.cursor, Math.round(mouse.x), Math.round(mouse.y));
+  },
+  // ---------- Update-Prüfung ----------
+  upd: null, version: '',
+  async checkUpdate() {
+    const D = window.peckDesktop;
+    if (!D || !D.checkUpdate) return;
+    try { this.version = await D.version(); } catch (e) {}
+    this.upd = { state: 'checking' };
+    if (D.onUpdateProgress) D.onUpdateProgress(p => { if (this.upd) this.upd.prog = p; });
+    const r = await D.checkUpdate();
+    if (r.error) this.upd = { state: 'offline' };
+    else if (r.available) this.upd = { state: 'available', latest: r.latest };
+    else this.upd = { state: 'current' };
+  },
+  async installUpdate() {
+    const D = window.peckDesktop;
+    this.upd.state = 'loading'; this.upd.prog = 0;
+    const r = await D.installUpdate();
+    if (!r.ok) this.upd = { state: 'failed', latest: this.upd.latest, err: r.error };
+    else if (r.installing) this.upd.state = 'installing';
+    else this.upd.state = r.folder ? 'downloaded' : 'opened';
+  },
+  drawUpdate(x, y, w) {
+    const u = this.upd;
+    if (!u) return;
+    if (u.state === 'checking') { text('Suche nach Updates...', x + w / 2, y, '#a8937a', 1, 1); return; }
+    if (u.state === 'current') { text('Peckventure ist aktuell', x + w / 2, y, '#9ee07a', 1, 1); return; }
+    if (u.state === 'offline') { text('Update-Prüfung nicht möglich (offline?)', x + w / 2, y, '#7a6a58', 1, 1); return; }
+    // Update-Hinweis als eigenes Feld
+    const bh = 40, by = y - 4;
+    const pulse = 0.5 + 0.5 * Math.sin(Main.menuT * 0.08);
+    ctx.fillStyle = '#120a06'; ctx.fillRect(x - 2, by - 2, w + 4, bh + 4);
+    ctx.fillStyle = mixHex('#2d5a1e', '#3c7a26', u.state === 'available' ? pulse : 0); ctx.fillRect(x, by, w, bh);
+    ctx.fillStyle = '#9ee07a'; ctx.fillRect(x, by, w, 1);
+    text('Neue Version ' + u.latest + ' verfügbar!', x + w / 2, by + 5, '#e9ffd8', 1, 1, '#0c1a06');
+    if (u.state === 'available' || u.state === 'failed') {
+      if (UI.btn(x + 8, by + 20, w - 16, 14, u.state === 'failed' ? 'Nochmal versuchen' : 'Jetzt aktualisieren')) { Snd.play('craft'); this.installUpdate(); }
+      if (u.state === 'failed') text('Fehler: ' + String(u.err).slice(0, 30), x + w / 2, by + bh + 4, '#ff8a7a', 1, 1);
+    } else if (u.state === 'loading') {
+      ctx.fillStyle = '#0c1a06'; ctx.fillRect(x + 8, by + 22, w - 16, 10);
+      ctx.fillStyle = '#9ee07a'; ctx.fillRect(x + 9, by + 23, Math.round((w - 18) * (u.prog || 0)), 8);
+      text('Lädt... ' + Math.round((u.prog || 0) * 100) + ' %', x + w / 2, by + 24, '#e9ffd8', 1, 1, '#0c1a06');
+    } else if (u.state === 'installing') text('Installer startet...', x + w / 2, by + 23, '#e9ffd8', 1, 1);
+    else if (u.state === 'downloaded') text('Heruntergeladen - Ordner geöffnet', x + w / 2, by + 23, '#e9ffd8', 1, 1);
+    else text('Download-Seite geöffnet', x + w / 2, by + 23, '#e9ffd8', 1, 1);
   },
   winBtn(x, label) {
     const hov = UI.inRect(x, 1, 12, 11);

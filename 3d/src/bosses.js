@@ -137,7 +137,7 @@ class Boss {
       moveEntity(this, dt);
       const walk = Math.hypot(this.vx, this.vz) > 0.3;
       for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const lg = p['leg' + i + s]; if (lg) lg.rotation.x = walk ? Math.sin(this.t * 0.4 + i * 2) * 0.4 : 0; }
-      if (dist < 2.2 && Math.abs(P.y - this.y) < 1.8) hurtPlayer(P, this.dmg * (this.state === 'charge' ? 1.4 : 1), { x: this.x, z: this.z });
+      if (dist < 2.2 && Math.abs(P.y - this.y) < 1.8) hurtPlayer(P, this.dmg * (this.state === 'charge' ? 1.4 : 1), { x: this.x, z: this.z }, { kind: 'boss', name: BOSS_INFO[this.kind].name });
     } else if (this.kind === 'owl' || this.kind === 'hawk') {
       const hawk = this.kind === 'hawk';
       if (this.state === 'circle') {
@@ -171,7 +171,7 @@ class Boss {
       const flapA = this.state === 'dive' && this.st > 25 ? 0.2 : Math.sin(this.t * (hawk ? 0.18 : 0.14)) * 0.7;
       p.wingL.rotation.z = flapA; p.wingR.rotation.z = -flapA;
       p.body.rotation.x = this.state === 'dive' && this.st > 25 ? 0.6 : 0;
-      if (dist < 2.3) hurtPlayer(P, this.dmg, { x: this.x, z: this.z });
+      if (dist < 2.3) hurtPlayer(P, this.dmg, { x: this.x, z: this.z }, { kind: 'boss', name: BOSS_INFO[this.kind].name });
     } else if (this.kind === 'worm') {
       // Kopf bewegt sich durch Erde, auftauchen und zuschnappen
       const head = this.segs[0];
@@ -211,7 +211,7 @@ class Boss {
         if (i === 0) g.lookAt(g.position.x + this.dir.x, g.position.y + this.dir.y, g.position.z + this.dir.z);
       }
       this.x = head[0]; this.y = head[1]; this.z = head[2];
-      for (const s of this.segs.slice(0, 6)) if (Math.hypot(P.x - s[0], P.y + 0.25 - s[1], P.z - s[2]) < 1.2) { hurtPlayer(P, this.dmg, { x: s[0], z: s[2] }); break; }
+      for (const s of this.segs.slice(0, 6)) if (Math.hypot(P.x - s[0], P.y + 0.25 - s[1], P.z - s[2]) < 1.2) { hurtPlayer(P, this.dmg, { x: s[0], z: s[2] }, { kind: 'boss', name: BOSS_INFO[this.kind].name }); break; }
     }
     M.root.position.set(this.x, this.kind === 'worm' ? this.segs[0][1] : this.y, this.z);
     if (this.kind === 'worm') M.root.position.set(this.segs[0][0], this.segs[0][1], this.segs[0][2]);
