@@ -58,7 +58,44 @@ RECIPES.push(
   { o: 'hellebretter', n: 4, i: { bretter: 4, sand: 1 } },
 );
 
-export const NB = 47;
+// ---------- Feuerstelle und Essen (2.6) ----------
+export const CAMPFIRE = 47;
+defT(CAMPFIRE, { n: 'Feuerstelle', hard: 1.2, drop: 'feuerstelle', map: '#e8702a', deco: true });
+IT.feuerstelle = { id: 'feuerstelle', n: 'Feuerstelle', tile: CAMPFIRE, d: 'Zum Kochen. Rezepte mit Flamme brauchen sie in der Nähe.' };
+// food = Sättigung (0..20), heal = Leben
+const FOOD = {
+  haselnuss: ['Haselnuss', 3, 2, 'Von Eichhörnchen und aus Eichenlaub.'],
+  wachtelei: ['Wachtelei', 2, 2, 'Roh essbar, gebraten viel besser.'],
+  schnecke: ['Schnecke', 2, 3, 'Ein Leckerbissen für Spechte.'],
+  spiegelei: ['Spiegelei', 6, 10, 'Gebratenes Wachtelei.'],
+  roestnuss: ['Röstnüsse', 6, 6, 'Knusprig über dem Feuer geröstet.'],
+  schneckenragout: ['Schneckenragout', 8, 14, 'Schnecken mit Waldpilz.'],
+  pilzsuppe: ['Pilzsuppe', 8, 16, 'Wärmt von innen.'],
+  nusskuchen: ['Nusskuchen', 16, 30, 'Macht lange satt.'],
+};
+for (const id in FOOD) { const [n, food, heal, d] = FOOD[id]; IT[id] = { id, n, food, heal, d: d + ' Sättigung +' + food + ', Leben +' + heal + '.' }; }
+for (const [id, f] of [['beere', 2], ['larve', 4], ['larvenbrei', 12], ['pilz', 3]]) if (IT[id]) IT[id].food = f;
+/* global ICON_MAPS */
+Object.assign(ICON_MAPS, {
+  haselnuss: ['...g....', '..gGg...', '.bBBBb..', '.BTTTB..', '.BTTTB..', '.BTTBB..', '..BBB...', '........'],
+  wachtelei: ['........', '...NN...', '..NNbN..', '.NbNNN..', '.NNNbN..', '.NbNNN..', '..NNN...', '........'],
+  schnecke: ['........', '...bBb..', '..bTTTb.', '..BTbTB.', '..bTTTb.', 'IIIbBbI.', 'IIIIIII.', '........'],
+  spiegelei: ['........', '.WWWWW..', 'WWWWWWW.', 'WWYYWWW.', 'WWYYyWW.', 'WWWWWWW.', '.WWWWW..', '........'],
+  roestnuss: ['........', '.bB.bB..', 'bTTbTTb.', 'bTtbTtb.', '.bB.bB..', '..bBb...', '.bTTTb..', '..bbb...'],
+  schneckenragout: ['........', '........', 'SSSSSSS.', 'SoTbToS.', 'SoGooTS.', '.SSSSS..', '..sss...', '........'],
+  pilzsuppe: ['........', '........', 'SSSSSSS.', 'SRoRooS.', 'SooRWoS.', '.SSSSS..', '..sss...', '........'],
+  nusskuchen: ['........', '..R.R...', '.NNNNNN.', 'NWNWNWNN', 'TTTTTTTT', 'TbTbTbTT', '.tttttt.', '........'],
+});
+RECIPES.push(
+  { o: 'feuerstelle', n: 1, i: { holz: 3, stein: 3, fackel: 1 } },
+  { o: 'spiegelei', n: 1, i: { wachtelei: 1 }, fire: true },
+  { o: 'roestnuss', n: 1, i: { haselnuss: 3 }, fire: true },
+  { o: 'schneckenragout', n: 1, i: { schnecke: 2, pilz: 1 }, fire: true },
+  { o: 'pilzsuppe', n: 1, i: { pilz: 3 }, fire: true },
+  { o: 'nusskuchen', n: 1, i: { haselnuss: 4, wachtelei: 1, beere: 2 }, fire: true },
+);
+
+export const NB = 48;
 // Render-Arten: 0 Luft, 1 Würfel, 2 Laub (Alpha, nicht gegeneinander gekappt), 3 Kreuz (Pflanzen), 4 Fackel, 5 Wasser, 6 Flach (Plattform), 7 Glas
 export const RT = new Uint8Array(NB);
 export const SOLID = new Uint8Array(NB);    // Kollision
@@ -125,6 +162,7 @@ def(DARKPLANK, 1, 'darkplank');
 def(LIGHTPLANK, 1, 'lightplank');
 def(SANDSTONE, 1, ['sandstone_top', 'sandstone', 'sandstone_top']);
 def(SMOOTHSTONE, 1, 'smoothstone');
+def(CAMPFIRE, 3, 'campfire', { emit: 14, glow: 1 });
 // Schlafhöhle ist ein Würfel, aber man kann darin schlafen
 SOLID[SLEEPNEST] = 1;
 

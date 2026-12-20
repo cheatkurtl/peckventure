@@ -164,6 +164,37 @@ export function buildEnemy(kind) {
     M.box(b, 0.2, 0.05, 0.2, r, 0, 0.16, -0.1);
     for (const s of [-1, 1]) M.box(b, 0.05, 0.05, 0.02, M.mat('#ff3a6a', true), 0.06 * s, 0.04, 0.38);
     for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const lg = M.pivot(b, 0.18 * s, 0, 0.2 - i * 0.14, 'leg' + i + s); M.box(lg, 0.42, 0.04, 0.04, k, 0.2 * s, 0.06, 0); lg.rotation.z = -0.5 * s; }
+  } else if (kind === 'quail') {
+    const br = M.mat('#8a6a48'), cr = M.mat('#d8c098'), dk = M.mat('#4a3a2a');
+    const b = M.pivot(null, 0, 0.14, 0, 'body');
+    M.box(b, 0.22, 0.18, 0.28, br, 0, 0, 0); M.box(b, 0.18, 0.1, 0.2, cr, 0, -0.05, 0.04);
+    for (let i = 0; i < 3; i++) M.box(b, 0.23, 0.02, 0.03, dk, 0, 0.05, -0.08 + i * 0.07);
+    const h = M.pivot(b, 0, 0.1, 0.13, 'head'); M.box(h, 0.13, 0.12, 0.12, br, 0, 0.02, 0.02); M.box(h, 0.04, 0.03, 0.05, M.mat('#3a3028'), 0, 0.0, 0.1);
+    M.box(h, 0.02, 0.07, 0.02, dk, 0, 0.1, 0.04);
+    M.box(h, 0.135, 0.02, 0.02, M.mat('#1c1a22'), 0, 0.04, 0.06);
+    for (const s of [-1, 1]) { const lg = M.pivot(b, 0.06 * s, -0.08, 0, 'leg' + (s < 0 ? 0 : 1)); M.box(lg, 0.03, 0.08, 0.03, M.mat('#c08a5a'), 0, -0.04, 0); }
+  } else if (kind === 'squirrel') {
+    const r = M.mat('#b8582a'), w = M.mat('#efe0c8'), k = M.mat('#1c1a22');
+    const b = M.pivot(null, 0, 0.13, 0, 'body');
+    M.box(b, 0.14, 0.16, 0.26, r, 0, 0, 0); M.box(b, 0.1, 0.08, 0.16, w, 0, -0.05, 0.04);
+    const h = M.pivot(b, 0, 0.09, 0.15, 'head'); M.box(h, 0.13, 0.12, 0.13, r, 0, 0, 0);
+    for (const s of [-1, 1]) { M.box(h, 0.03, 0.06, 0.02, r, 0.04 * s, 0.08, -0.02); M.box(h, 0.025, 0.025, 0.02, k, 0.04 * s, 0.02, 0.065); }
+    const tl = M.pivot(b, 0, 0.04, -0.13, 'tail'); const rd = M.mat('#8a3a1a'); M.box(tl, 0.16, 0.2, 0.14, r, 0, 0.1, -0.04); M.box(tl, 0.17, 0.12, 0.17, rd, 0, 0.2, -0.02); M.box(tl, 0.15, 0.08, 0.12, r, 0, 0.26, 0.06);
+    for (let i = 0; i < 4; i++) { const lg = M.pivot(b, i % 2 ? 0.05 : -0.05, -0.07, i < 2 ? 0.08 : -0.08, 'leg' + i); M.box(lg, 0.04, 0.07, 0.04, r, 0, -0.03, 0); }
+  } else if (kind === 'hedgehog') {
+    const sp = M.mat('#5a4636'), sl = M.mat('#8a7460'), f = M.mat('#c8a888'), k = M.mat('#1c1a22');
+    const b = M.pivot(null, 0, 0.12, 0, 'body');
+    M.box(b, 0.3, 0.18, 0.34, sp, 0, 0.02, -0.02);
+    for (let i = 0; i < 10; i++) M.box(b, 0.04, 0.06, 0.04, i % 2 ? sl : sp, ((i * 37) % 7 - 3) * 0.035, 0.12, ((i * 53) % 7 - 3) * 0.04);
+    const h = M.pivot(b, 0, -0.02, 0.17, 'head'); M.box(h, 0.14, 0.11, 0.12, f, 0, 0, 0.02); M.box(h, 0.05, 0.04, 0.06, f, 0, -0.02, 0.1); M.box(h, 0.03, 0.03, 0.02, k, 0, -0.01, 0.135);
+    for (const s of [-1, 1]) M.box(h, 0.025, 0.025, 0.02, k, 0.04 * s, 0.02, 0.07);
+    for (let i = 0; i < 4; i++) { const lg = M.pivot(b, i % 2 ? 0.09 : -0.09, -0.08, i < 2 ? 0.09 : -0.09, 'leg' + i); M.box(lg, 0.05, 0.05, 0.05, f, 0, -0.02, 0); }
+  } else if (kind === 'snail') {
+    const sh = M.mat('#a8743a'), sd = M.mat('#6b4428'), bd = M.mat('#d8c8a8');
+    const b = M.pivot(null, 0, 0.04, 0, 'body');
+    M.box(b, 0.1, 0.05, 0.3, bd, 0, -0.01, 0.02);
+    M.box(b, 0.11, 0.16, 0.16, sh, 0, 0.09, -0.04); M.box(b, 0.115, 0.08, 0.08, sd, 0, 0.1, -0.04);
+    for (const s of [-1, 1]) { M.box(b, 0.015, 0.09, 0.015, bd, 0.025 * s, 0.06, 0.15); M.box(b, 0.025, 0.025, 0.025, M.mat('#2a2020'), 0.025 * s, 0.11, 0.15); }
   } else if (kind === 'hawklet') {
     const g = M.mat('#7d8794'), w = M.mat('#e0dcd4'), o = M.mat('#ffb000', true);
     const b = M.pivot(null, 0, 0.25, 0, 'body');

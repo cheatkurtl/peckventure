@@ -196,9 +196,9 @@ export const Commands = {
     weather: { a: ['clear|rain|thunder'], d: 'Wetter ändern', cheat: true, host: true },
     give: { a: ['<item> [anzahl]'], d: 'Gegenstand geben (Name oder ID)', cheat: true },
     items: { a: ['[suche]'], d: 'Gegenstands-IDs auflisten' },
-    summon: { a: ['<gegner>'], d: 'Gegner erscheinen lassen', cheat: true, host: true },
+    summon: { a: ['<wesen>'], d: 'Gegner oder Tiere erscheinen lassen', cheat: true, host: true },
     kill: { a: [], d: 'Dich selbst besiegen' },
-    heal: { a: [], d: 'Leben und Ausdauer auffüllen', cheat: true },
+    heal: { a: [], d: 'Leben, Ausdauer und Sättigung auffüllen', cheat: true },
     clear: { a: [], d: 'Rucksack leeren', cheat: true },
     spawnpoint: { a: [], d: 'Aufwachpunkt hierher setzen' },
     seed: { a: [], d: 'Weltsamen anzeigen' },
@@ -279,14 +279,14 @@ export const Commands = {
       case 'summon': {
         const q = (parts[0] || '').toLowerCase();
         const type = Object.keys(ETYPES).find(k => k === q || ETYPES[k].n.toLowerCase().startsWith(q));
-        if (!q || !type) { this.say('Gegner: ' + Object.keys(ETYPES).join(', '), '#ff8a7a'); break; }
+        if (!q || !type) { this.say('Wesen: ' + Object.keys(ETYPES).join(', '), '#ff8a7a'); break; }
         const d = 2.5, x = P.x - Math.sin(cam.yaw) * d, z = P.z - Math.cos(cam.yaw) * d;
         spawnEnemy(type, x, P.y + 0.5, z);
         this.say(ETYPES[type].n + ' erscheint.', '#9ee07a');
         break;
       }
       case 'kill': if (!P.dead) { P.lastCause = { kind: 'cmd' }; P.hp = 0; c.killPlayer(P); } break;
-      case 'heal': P.hp = P.maxhp; P.sta = 999; this.say('Geheilt.', '#9ee07a'); break;
+      case 'heal': P.hp = P.maxhp; P.sta = 999; P.food = 20; this.say('Geheilt.', '#9ee07a'); break;
       case 'clear': P.inv.fill(null); this.say('Rucksack geleert.', '#9ee07a'); break;
       case 'spawnpoint': P.spawn = [Math.floor(P.x), Math.floor(P.y), Math.floor(P.z)]; this.say('Aufwachpunkt gesetzt: ' + P.spawn.join(' '), '#9ee07a'); break;
       case 'seed': this.say('Seed: ' + World.seed, '#e0e0e0'); break;

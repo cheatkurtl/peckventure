@@ -21,6 +21,11 @@ export const ETYPES = {
   marten: { n: 'Marder', hp: 60, dmg: 18, hw: 0.28, h: 0.42, spd: 3.8, ai: 'leap', drops: [['marderzahn', 1, 1, 0.65]], blood: '#6b4a2e' },
   spider: { n: 'Höhlenspinne', hp: 52, dmg: 17, hw: 0.3, h: 0.4, spd: 2.6, ai: 'leap', drops: [['seide', 1, 2, 0.8]], blood: '#4a2a62' },
   goldbeetle: { n: 'Goldkäfer', hp: 30, dmg: 0, hw: 0.24, h: 0.36, spd: 3.2, ai: 'flee', drops: [['bernstein', 4, 7, 1], ['harz', 3, 5, 1], ['herzwurzel', 1, 1, 0.35], ['kristall', 1, 3, 0.4]], blood: '#ffd76a' },
+  // friedliche Tiere (ai 'animal'): laufen herum, fliehen, wenn man ihnen zu nahe kommt oder sie pickt
+  quail: { n: 'Wachtel', hp: 10, dmg: 0, hw: 0.16, h: 0.26, spd: 1.9, ai: 'animal', passive: true, scare: 3.5, drops: [['wachtelei', 1, 1, 0.6]], blood: '#c8a878' },
+  squirrel: { n: 'Eichhörnchen', hp: 12, dmg: 0, hw: 0.15, h: 0.3, spd: 3.8, ai: 'animal', passive: true, scare: 6, drops: [['haselnuss', 1, 3, 1]], blood: '#c0602a' },
+  hedgehog: { n: 'Igel', hp: 20, dmg: 0, hw: 0.2, h: 0.24, spd: 0.9, ai: 'animal', passive: true, scare: 0, drops: [['stachel', 1, 2, 0.7], ['schnecke', 1, 1, 0.3]], blood: '#8a6a50' },
+  snail: { n: 'Schnecke', hp: 6, dmg: 0, hw: 0.12, h: 0.16, spd: 0.25, ai: 'animal', passive: true, scare: 0, drops: [['schnecke', 1, 1, 1]], blood: '#d8c8a0' },
   hawklet: { n: 'Sperber', hp: 45, dmg: 20, hw: 0.26, h: 0.4, spd: 5.2, ai: 'fly', drops: [['flughaut', 1, 1, 0.3]], fly: true, blood: '#7d8794' },
 };
 
@@ -38,7 +43,7 @@ export function removeEnemy(e) { G.scene.remove(e.model.root); e.model.dispose()
 export function hurtEnemy(e, dmg, src, light) {
   const crit = Math.random() < 0.1;
   if (crit) dmg = Math.round(dmg * 1.5);
-  e.hp -= dmg; e.flash = 8;
+  e.hp -= dmg; e.flash = 8; e.panic = 240;
   floatText(e.x, e.y + e.h + 0.3, e.z, (crit ? '!' : '') + dmg, crit ? '#ffd76a' : '#ffffff', crit);
   if (src) { const dx = e.x - src.x, dz = e.z - src.z, l = Math.hypot(dx, dz) || 1; const k = light ? 2 : 5; e.vx = dx / l * k; e.vz = dz / l * k; if (!e.fly) e.vy = 3; e.kb = 12; }
   Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 6, 2.5);
@@ -50,6 +55,7 @@ export function killEnemy(e, drum) {
   Snd.play('kill');
   Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 18, 3.5);
   for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x, e.y + 0.3, e.z);
+  if (e.passive) { stat('animal_' + e.type); removeEnemy(e); return; }
   if (Math.random() < 0.12) spawnDrop('larve', 1, e.x, e.y + 0.3, e.z);
   if (e.type === 'goldbeetle') { toast('Goldkäfer erwischt! Was für ein Schatz.', '#ffd76a'); stat('gold'); }
   G.kills++; stat('kill_' + e.type);
@@ -103,18 +109,27 @@ export function enemyUpdate(e, dt, P, night) {
     if (e.hitX || e.hitZ) e.vy += 0.5;
   } else {
     let want = 0, wx = 0, wz = 0;
-    if (e.ai === 'flee') {
+    if (e.ai === 'animal') {
+      if (e.panic > 0) e.panic--;
+      const scared = e.panic > 0 || (e.scare && dist < e.scare && !P.dead);
+      e.curl = e.type === 'hedgehog' && (e.panic > 0 || dist < 2.5);
+      if (e.curl) want = 0;
+      else if (scared) { wx = -dx / dl; wz = -dz / dl; want = e.panic > 0 ? 1.15 : 0.9; }
+      else { if (e.t % 200 === 0) e.wander = Math.random() * 6.28; wx = Math.sin(e.wander); wz = Math.cos(e.wander); want = (e.t % 200) < 80 ? 0.4 : 0; }
+      // Wachteln legen ab und zu ein Ei
+      if (e.type === 'quail') { e.egg = (e.egg ?? 3000 + Math.random() * 4000) - 1; if (e.egg <= 0) { e.egg = 4000 + Math.random() * 4000; spawnDrop('wachtelei', 1, e.x, e.y + 0.1, e.z); } }
+    } else if (e.ai === 'flee') {
       if (dist < 10) { wx = -dx / dl; wz = -dz / dl; want = 1; }
       else { wx = Math.sin(e.t * 0.01 + e.wander); wz = Math.cos(e.t * 0.013); want = 0.3; }
     } else if (dist < (e.ai === 'leap' ? 18 : 11) && !P.dead) { wx = dx / dl; wz = dz / dl; want = 1; }
     else { if (e.t % 180 === 0) e.wander = Math.random() * 6.28; wx = Math.sin(e.wander); wz = Math.cos(e.wander); want = (e.t % 180) < 90 ? 0.35 : 0; }
-    if (dl < e.hw + 0.45 && e.ai !== 'flee') want = 0;
+    if (dl < e.hw + 0.45 && e.ai !== 'flee' && e.ai !== 'animal') want = 0;
     separate(e);
     if (e.kb <= 0) { e.vx += (wx * e.spd * want - e.vx) * 0.15; e.vz += (wz * e.spd * want - e.vz) * 0.15; }
     else { e.vx *= 0.92; e.vz *= 0.92; }
     e.vy -= 21 * dt;
     if (e.ai === 'leap' && e.onGround && dist < 5 && e.cd <= 0 && !P.dead) { e.vy = 6.5; e.vx = dx / dl * e.spd * 1.6; e.vz = dz / dl * e.spd * 1.6; e.cd = 90; Snd.play('jump'); }
-    if (e.onGround && (e.hitX || e.hitZ) && want > 0) e.vy = 6.2;
+    if (e.onGround && (e.hitX || e.hitZ) && want > 0 && e.type !== 'snail') e.vy = 6.2;
     moveEntity(e, dt);
     if (World.get(Math.floor(e.x), Math.floor(e.y + 0.1), Math.floor(e.z)) === 28) { e.vy = Math.max(e.vy, 1.5); }
   }
@@ -130,16 +145,38 @@ export function enemyUpdate(e, dt, P, night) {
   if (p.wingL) { const a = Math.sin(e.t * (e.type === 'wasp' ? 1.6 : 0.5)) * 0.8; p.wingL.rotation.z = a; p.wingR.rotation.z = -a; }
   if (e.type === 'snake') for (let i = 0; i < 6; i++) p['seg' + i].position.x = Math.sin(e.t * 0.2 - i * 0.9) * 0.08 * (Math.hypot(e.vx, e.vz) > 0.2 ? 1 : 0.3);
   for (let i = 0; i < 4; i++) for (const s of [-1, 1, '']) { const lg = p['leg' + i + s]; if (lg) lg.rotation.x = Math.sin(e.t * 0.5 + i) * 0.5 * (Math.hypot(e.vx, e.vz) > 0.2 ? 1 : 0); }
+  if (p.tail) p.tail.rotation.x = -0.6 + Math.sin(e.t * 0.15) * 0.15;
+  if (p.head && e.ai === 'animal' && e.type === 'quail') p.head.position.z = (p.head.userData.z0 ??= p.head.position.z) + (Math.hypot(e.vx, e.vz) > 0.2 ? Math.sin(e.t * 0.6) * 0.03 : 0);
+  if (e.type === 'hedgehog' && p.body) { const k = e.curl ? 0.75 : 1; p.body.scale.set(k, e.curl ? 1.15 : 1, k); }
   if (p.body && !e.fly) p.body.position.y = (p.body.userData.y0 ??= p.body.position.y) + (e.ai === 'leap' && !e.onGround ? 0.05 : 0);
   M.shade(e.x, e.y + e.h, e.z, e.flash > 0 ? 0.8 : 0);
 }
 
 // ---------- Spawnen ----------
+// friedliche Tiere: tagsüber an der Oberfläche, je nach Gebiet
+function animalTick(P, night) {
+  if (G.enemies.filter(e => e.passive).length >= 7 || Math.random() < 0.5) return;
+  const a = Math.random() * Math.PI * 2, r = rnd(16, 32);
+  const x = Math.floor(P.x + Math.cos(a) * r), z = Math.floor(P.z + Math.sin(a) * r);
+  if (x < 2 || z < 2 || x >= WX - 2 || z >= WZ - 2) return;
+  const y = World.topSolid(x, z) + 1;
+  if (y <= SEA || World.get(x, y - 1, z) === 28) return;
+  const b = World.biomeAt(x, z);
+  let type;
+  if (b === 3) type = pick(['snail', 'snail', 'hedgehog']);
+  else if (night) type = pick(['hedgehog', 'hedgehog', 'snail']);
+  else if (b === 2) type = pick(['squirrel', 'squirrel', 'quail']);
+  else type = pick(['quail', 'quail', 'squirrel', 'squirrel', 'hedgehog', 'snail']);
+  const d = ETYPES[type];
+  if (!freeAt(d, x + 0.5, y, z + 0.5)) return;
+  spawnEnemy(type, x + 0.5, y + 0.02, z + 0.5);
+}
 export function spawnTick(P, night) {
   if (G.frame % 40 || P.dead) return;
   const depth = World.surfaceY(P.x, P.z) - P.y;
+  if (depth < 10) animalTick(P, night);
   const cap = G.boss ? 2 : depth > 12 ? 8 : night ? 10 : 6;
-  if (G.enemies.filter(e => !e.minion).length >= cap || Math.random() < 0.3) return;
+  if (G.enemies.filter(e => !e.minion && !e.passive).length >= cap || Math.random() < 0.3) return;
   if (G.playTime < 60 * 20) return;
   const a = Math.random() * Math.PI * 2, r = rnd(18, 34);
   const x = Math.floor(P.x + Math.cos(a) * r), z = Math.floor(P.z + Math.sin(a) * r);

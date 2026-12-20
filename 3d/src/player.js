@@ -20,7 +20,7 @@ export function newPlayer() {
   const s = World.spawn;
   const P = {
     x: s[0] + 0.5, y: s[1] + 0.05, z: s[2] + 0.5, vx: 0, vy: 0, vz: 0, hw: 0.2, h: 0.5, stepUp: true, onGround: false,
-    yaw: 0, hp: 100, maxhp: 100, sta: 100, inv: new Array(40).fill(null), sel: 0,
+    yaw: 0, hp: 100, maxhp: 100, sta: 100, food: 20, inv: new Array(40).fill(null), sel: 0,
     beak: 0, armor: 0, wings: 0, cling: null, peckT: 0, peckCd: 0, tongue: null, tongueCd: 0, drumT: 0, drumCd: 0,
     iframes: 0, dead: false, deadT: 0, spawn: s.slice(), gliding: false, flapT: 0, hopT: 0, target: null, swim: false,
   };
@@ -322,6 +322,7 @@ export function breakBlock(P, x, y, z, hooks, silent) {
   if (t.drop === 'LOOT') hooks.lootNest(x, y, z);
   else if (t.drop) hooks.spawnDrop(t.drop, 1, x + 0.5, y + 0.5, z + 0.5);
   else if (RT[id] === 3 && id === TALLGRASS && Math.random() < 0.08) hooks.spawnDrop('beere', 1, x + 0.5, y + 0.5, z + 0.5);
+  if (id === LEAVES && Math.random() < 0.07) hooks.spawnDrop('haselnuss', 1, x + 0.5, y + 0.5, z + 0.5);
   // Pflanzen über dem Block fallen mit
   const above = World.get(x, y + 1, z);
   if (RT[above] === 3 || above === TORCH) breakBlock(P, x, y + 1, z, hooks, true);
@@ -429,6 +430,27 @@ function tongueUpdate(P, hooks) {
   tg.hx = hx; tg.hy = hy; tg.hz = hz;
 }
 
+// ---------- Hunger ----------
+// Sättigung 0..20: sinkt langsam (schneller beim Sprinten, Fliegen und Picken).
+// Satt (über 14) heilt man von selbst, bei 0 verliert man Leben, aber höchstens bis 10.
+export function hungerUpdate(P, dt) {
+  if (P.food == null) P.food = 20;
+  if (P.dead || creative() || G.sleepT > 0) return;
+  let rate = 1 / 55;
+  if (P.sprint) rate += 1 / 30;
+  if (!P.onGround && !P.cling && !P.swim) rate += 1 / 70;
+  if (P.peckT > 0) rate += 1 / 90;
+  P.food = Math.max(0, P.food - rate * dt);
+  if (P.food > 14 && P.hp < P.maxhp) { P.hp = Math.min(P.maxhp, P.hp + 1.5 * dt); P.food = Math.max(0, P.food - 0.05 * dt); }
+  if (P.food <= 0) {
+    P.starveT = (P.starveT || 0) + dt;
+    if (P.starveT > 4) { P.starveT = 0; if (P.hp > 10) { P.hp = Math.max(10, P.hp - 3); floatText(P.x, P.y + 0.9, P.z, '-3', '#ff6a5a'); G.flash = 0.25; Snd.play('hurt'); } }
+  }
+  const warn = P.food < 5;
+  if (warn && !P.hungerWarned) { P.hungerWarned = true; toast('Du hast Hunger! Iss etwas (Rechtsklick mit Essen).', '#ffb070'); }
+  if (P.food > 8) P.hungerWarned = false;
+}
+
 // ---------- Schaden ----------
 // Todesursachen – die Meldung beim Sterben richtet sich danach
 const FALL_MSG = ['Du bist vom Ast gefallen...', 'Zu tief gestürzt. Flügel auf (Leertaste) bremst!', 'Der Waldboden war härter als gedacht.', 'Ein Specht fliegt besser, als er fällt.'];
@@ -475,7 +497,7 @@ export function respawn(P) {
     s = [s[0], World.topSolid(s[0], s[2]) + 1, s[2]];
   }
   P.x = s[0] + 0.5; P.y = s[1] + 0.05; P.z = s[2] + 0.5; P.vx = P.vy = P.vz = 0;
-  P.hp = P.maxhp; P.sta = WINGS[P.wings].sta; P.dead = false; P.iframes = 120;
+  P.hp = P.maxhp; P.sta = WINGS[P.wings].sta; P.dead = false; P.iframes = 120; P.food = 20;
   if (P.model) P.model.root.visible = true;
   titleCard('Neuer Versuch', 'Du wachst auf, etwas zerzaust.', '#f3e3c3');
 }

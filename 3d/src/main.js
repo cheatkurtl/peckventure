@@ -6,11 +6,11 @@
 import * as THREE from 'three';
 import './blocks.js';
 import { World, WX, WZ, WY, SEA, BIOMES } from './world.js';
-import { RT, WATER, OPAQ, CHEST } from './blocks.js';
+import { RT, WATER, OPAQ, CHEST, CAMPFIRE } from './blocks.js';
 import { R } from './render.js';
 import { texCanvas, TEX_NAMES } from './textures.js';
 import { G, addItem, countItem, toast, titleCard, floatText, Parts, stat, statMax } from './state.js';
-import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respawn, look, cam, breakBlock, killPlayer } from './player.js';
+import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respawn, look, cam, breakBlock, killPlayer, hungerUpdate } from './player.js';
 import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, projsUpdate, drumShock, hurtEnemy, NPC, removeEnemy } from './enemies.js';
 import { trySummon, BOSS_INFO } from './bosses.js';
 import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
@@ -51,7 +51,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.5.1';
+const VERSION = '2.6.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -308,10 +308,12 @@ const hooks = {
   },
   chestChanged(k) { if (MP.on) MP.send({ t: 'chest', k, inv: World.chests[k] || null }); },
   useItem(P, slot, it) {
-    if (it.heal) {
-      if (P.hp >= P.maxhp) { toast('Du bist satt.', '#c9e88a'); return; }
-      P.hp = Math.min(P.maxhp, P.hp + it.heal); slot.n--; if (!slot.n) P.inv[P.sel] = null;
-      Snd.play('eat'); floatText(P.x, P.y + 0.9, P.z, '+' + it.heal, '#9ee07a'); stat('eaten');
+    if (it.heal || it.food) {
+      const food = it.food != null ? it.food : Math.ceil((it.heal || 0) / 5);
+      if (P.hp >= P.maxhp && (P.food == null || P.food >= 19.5 || G.mode === 'creative')) { toast('Du bist satt.', '#c9e88a'); return; }
+      P.hp = Math.min(P.maxhp, P.hp + (it.heal || 0)); P.food = Math.min(20, (P.food == null ? 20 : P.food) + food);
+      slot.n--; if (!slot.n) P.inv[P.sel] = null;
+      Snd.play('eat'); floatText(P.x, P.y + 0.9, P.z, it.heal ? '+' + it.heal : '+' + food, '#9ee07a'); stat('eaten'); stat('ate_' + it.id);
       Parts.burst(P.x, P.y + 0.5, P.z, '#9ee07a', 6, 1.5);
     } else if (it.use === 'maxhp') {
       if (P.maxhp >= 300) { toast('Dein Herz ist schon riesig.', '#ffb070'); return; }
@@ -492,7 +494,7 @@ export const Main = {
   // ---------- Dauerserver ----------
   playerData() {
     const P = G.P;
-    return { P: { x: P.x, y: P.y, z: P.z, hp: Math.max(1, P.hp), maxhp: P.maxhp, inv: P.inv, beak: P.beak, armor: P.armor, wings: P.wings, spawn: P.spawn, sel: P.sel, yaw: P.yaw },
+    return { P: { x: P.x, y: P.y, z: P.z, hp: Math.max(1, P.hp), maxhp: P.maxhp, food: P.food, inv: P.inv, beak: P.beak, armor: P.armor, wings: P.wings, spawn: P.spawn, sel: P.sel, yaw: P.yaw },
       bosses: G.bosses, stats: G.stats, quest: G.quest, kills: G.kills, playTime: G.playTime, won: G.won, winAck: G.winAck };
   },
   // Welt ist geladen (neu oder Spielstand) -> als Server-Welt übergeben, Server starten und beitreten
@@ -662,7 +664,7 @@ export const Main = {
     const data = {
       v: 1, world: World.serialize(), meta: World.metaOut(),
       time: G.time, day: G.day, mode: G.mode, cheats: !!G.cheats, bosses: G.bosses, won: G.won, winAck: G.winAck, playTime: G.playTime, kills: G.kills, stats: G.stats, quest: G.quest,
-      P: { x: P.x, y: P.y, z: P.z, hp: Math.max(1, P.hp), maxhp: P.maxhp, inv: P.inv, beak: P.beak, armor: P.armor, wings: P.wings, spawn: P.spawn, sel: P.sel, yaw: P.yaw },
+      P: { x: P.x, y: P.y, z: P.z, hp: Math.max(1, P.hp), maxhp: P.maxhp, food: P.food, inv: P.inv, beak: P.beak, armor: P.armor, wings: P.wings, spawn: P.spawn, sel: P.sel, yaw: P.yaw },
     };
     const ok = await DB.put('save', data);
     this.info = { day: G.day, bosses: Object.values(G.bosses).reduce((a, b) => a + b, 0), time: Date.now(), quest: G.quest };
@@ -673,7 +675,7 @@ export const Main = {
   sleep(tg) {
     const P = G.P;
     P.spawn = [tg.x, tg.y + 1, tg.z];
-    const near = G.enemies.some(e => e.type !== 'goldbeetle' && Math.hypot(e.x - P.x, e.z - P.z) < 14);
+    const near = G.enemies.some(e => e.type !== 'goldbeetle' && !e.passive && Math.hypot(e.x - P.x, e.z - P.z) < 14);
     if (MP.on && !MP.isHost && isNightT()) { toast(MP.dedicated ? 'Schlafhöhle gewählt. Auf dem Server läuft die Nacht für alle weiter.' : 'Schlafhöhle gewählt. Die Nacht überspringen kann nur der Host.', '#ffe08a'); return; }
     if (isNightT() && !G.boss && !near && !G.sleepT) { G.sleepT = 150; Snd.play('heal'); stat('slept'); }
     else if (isNightT()) { toast(G.boss ? 'Du kannst nicht schlafen, solange ein Boss wütet.' : 'Feinde in der Nähe - an Schlaf ist nicht zu denken.', '#ff9c7a'); Snd.play('fail'); }
@@ -755,7 +757,7 @@ export const Main = {
       if (G.sleepT === 75) {
         if (G.time > 0.5) { G.day++; stat('days'); }
         G.time = 0.24; P.hp = P.maxhp;
-        for (const e of G.enemies.slice()) if (e.type !== 'goldbeetle') removeEnemy(e);
+        for (const e of G.enemies.slice()) if (e.type !== 'goldbeetle' && !e.passive) removeEnemy(e);
         Weather.target = 0; this.save(true);
       }
       if (G.sleepT === 0) titleCard('Guten Morgen', 'Tag ' + G.day + ' - ausgeruht und geheilt', '#ffe08a');
@@ -772,6 +774,17 @@ export const Main = {
     if (P.y < 20) G.stats.deep = 1; if (P.y < 10) G.stats.deep10 = 1;
     const night = isNightT();
     for (const e of G.enemies.slice()) enemyUpdate(e, dt, P, night);
+    hungerUpdate(P, dt);
+    // Feuerstellen in der Nähe: Rauch und Funken
+    if (G.frame % 60 === 0) {
+      this.fires = [];
+      const px = Math.floor(P.x), py = Math.floor(P.y), pz = Math.floor(P.z);
+      for (let z = -12; z <= 12; z++) for (let x = -12; x <= 12; x++) for (let y = -6; y <= 6; y++) if (World.get(px + x, py + y, pz + z) === CAMPFIRE) this.fires.push([px + x, py + y, pz + z]);
+    }
+    if (this.fires && G.frame % 5 === 0) for (const [fx, fy, fz] of this.fires) {
+      if (World.get(fx, fy, fz) !== CAMPFIRE) continue;
+      Parts.add(fx + 0.5 + (Math.random() - 0.5) * 0.3, fy + 0.7, fz + 0.5 + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.2, 0.8 + Math.random() * 0.4, (Math.random() - 0.5) * 0.2, Math.random() < 0.25 ? '#ffb040' : '#6a6460', 0.08 + Math.random() * 0.06, 70, { grav: 0, drag: 0.99, glow: Math.random() < 0.25 });
+    }
     if (G.boss) G.boss.update(dt, P);
     projsUpdate(dt, P);
     dropsUpdate(dt, P);

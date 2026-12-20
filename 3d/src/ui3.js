@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { G, addItem, canAdd, countItem, removeItem, toast, stat } from './state.js';
 import { icon } from './icons.js';
 import { World, WX, WZ, WY, BIOMES, SEA } from './world.js';
-import { SOLID, RT, OPAQ } from './blocks.js';
+import { SOLID, RT, OPAQ, CAMPFIRE } from './blocks.js';
 import { BOSS_INFO } from './bosses.js';
 import { TRADES, NPC, spawnDrop } from './enemies.js';
 import { R } from './render.js';
@@ -207,6 +207,21 @@ export const UI = {
     ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(16, hy + 1, Math.round(bw * f), 1);
     for (let i = 1; i < 5; i++) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(16 + Math.round(bw * i / 5), hy + 1, 1, 4); }
     ctx.drawImage(this.icon('upg_wings_' + P.wings), 5, hy - 1);
+    // Sättigung: 10 Nüsse rechts neben der Ausdauer
+    if (G.mode !== 'creative') {
+      const food = P.food == null ? 20 : P.food, low = food < 5 && (G.frame >> 4) % 2;
+      for (let i = 0; i < 10; i++) {
+        const x = 16 + bw + 6 + i * 7, y = hy - 1 + (low ? 1 : 0), f = clamp(food - i * 2, 0, 2);
+        ctx.fillStyle = '#1e120c'; ctx.fillRect(x, y + 1, 6, 6); ctx.fillRect(x + 1, y, 4, 1);
+        ctx.fillStyle = '#3a2a1c'; ctx.fillRect(x + 1, y + 2, 4, 4);
+        if (f > 0) {
+          const w = f >= 2 ? 4 : 2;
+          ctx.fillStyle = '#b8742a'; ctx.fillRect(x + 1, y + 2, w, 4);
+          ctx.fillStyle = '#e0a050'; ctx.fillRect(x + 1, y + 2, Math.min(w, 2), 2);
+          ctx.fillStyle = '#5a7a2a'; ctx.fillRect(x + 2, y, 2, 1);
+        }
+      }
+    }
     const ab = (x, key, cd, max, label, active) => {
       ctx.fillStyle = COL.wood0; ctx.fillRect(x - 1, hy + 9, 14, 14);
       ctx.fillStyle = cd > 0 ? '#3a2a1c' : active ? '#a8703c' : COL.wood3; ctx.fillRect(x, hy + 10, 12, 12);
@@ -431,8 +446,18 @@ export const UI = {
   //  Rucksack & Werkbank
   // ============================================================
   recipesVisible(P) { return RECIPES.filter(r => !r.u || P[r.u] === r.t - 1); },
-  canCraft(P, r) { for (const k in r.i) if (countItem(P.inv, k) < r.i[k]) return false; return true; },
+  // Feuerstelle im Umkreis von 4 Blöcken? (einmal pro Bild berechnet)
+  fireNear(P) {
+    if (this.fireF === G.frame) return this.fireV;
+    let v = false;
+    const px = Math.floor(P.x), py = Math.floor(P.y), pz = Math.floor(P.z);
+    for (let y = -2; y <= 3 && !v; y++) for (let z = -4; z <= 4 && !v; z++) for (let x = -4; x <= 4; x++) if (World.get(px + x, py + y, pz + z) === CAMPFIRE) { v = true; break; }
+    this.fireF = G.frame; this.fireV = v;
+    return v;
+  },
+  canCraft(P, r) { if (r.fire && !this.fireNear(P)) return false; for (const k in r.i) if (countItem(P.inv, k) < r.i[k]) return false; return true; },
   craft(P, r, hooks) {
+    if (r.fire && !this.fireNear(P)) { toast('Dafür brauchst du eine Feuerstelle in der Nähe.', '#ffb070'); Snd.play('fail'); return; }
     if (!this.canCraft(P, r)) { Snd.play('fail'); return; }
     if (r.o && !canAdd(P.inv, r.o)) { toast('Kein Platz im Rucksack!', '#ffb070'); return; }
     for (const k in r.i) removeItem(P.inv, k, r.i[k]);
@@ -510,6 +535,7 @@ export const UI = {
       ctx.fillRect(x, y, cw - 12, rh - 1);
       ctx.drawImage(this.icon(this.recipeIcon(r)), x + 3, y + 3, 8, 8);
       if (r.u) { ctx.fillStyle = COL.gold; ctx.fillRect(x + 1, y + 2, 1, 10); }
+      if (r.fire) { ctx.fillStyle = this.fireNear(P) ? '#ff9a3a' : '#7a4a2a'; ctx.fillRect(x + 1, y + 6, 1, 6); ctx.fillRect(x, y + 8, 3, 3); ctx.fillStyle = this.fireNear(P) ? '#ffe07a' : '#8a6a48'; ctx.fillRect(x + 1, y + 9, 1, 2); }
       text(this.recipeName(r), x + 16, y + 4, ok ? COL.ink : '#7a6a58', 1, 0, ok ? undefined : false);
       if (r.n > 1) text('x' + r.n, x + cw - 15, y + 4, ok ? COL.green : '#6a5a48', 1, 2, false);
       if (hov) { this.tip = { recipe: r }; if (mouse.lp) this.craft(P, r, hooks); }
@@ -643,6 +669,7 @@ export const UI = {
       lines.push([this.recipeName(r) + (r.n > 1 ? ' x' + r.n : ''), COL.gold]);
       if (r.u) { const U = UPG[r.u][r.t]; lines.push([r.u === 'beak' ? 'Schaden ' + U.dmg + ' · bricht Stufe ' + U.tier : r.u === 'armor' ? 'Verteidigung ' + U.def : 'Ausdauer ' + U.sta + ' · Flattern kostet ' + U.flap, COL.green]); }
       else if (IT[r.o].d) wrapText(IT[r.o].d, 130).forEach(l => lines.push([l, COL.dim]));
+      if (r.fire) lines.push([this.fireNear(P) ? 'Feuerstelle in der Nähe' : 'Braucht eine Feuerstelle in der Nähe', this.fireNear(P) ? COL.green : COL.red]);
       lines.push(['Benötigt:', COL.ink]);
       for (const k in r.i) { const have = countItem(P.inv, k); lines.push(['  ' + IT[k].n + '  ' + have + '/' + r.i[k], have >= r.i[k] ? COL.green : COL.red]); }
     } else if (tp.txt) { lines.push([tp.txt, COL.gold]); if (tp.sub) lines.push([tp.sub, COL.ink]); }

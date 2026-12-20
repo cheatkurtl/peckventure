@@ -7,9 +7,9 @@ const Launcher = {
   cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 2.5 - Truhen & Baublöcke', '#ffd76a'],
-    ['Truhen, Glas, Ziegel, Laternen und mehr', '#f3e3c3'],
-    ['2.4: 25 Texturpakete & 25 Shader', '#f3e3c3'],
+    ['Version 2.6 - Tiere & Essen', '#ffd76a'],
+    ['Wachteln, Eichhörnchen, Igel, Schnecken', '#f3e3c3'],
+    ['Hunger, Feuerstelle, Kochen · 2.5: Truhen', '#f3e3c3'],
     ['2.3: Kreativmodus, Befehle, F1/F2/F3/F5', '#f3e3c3'],
     ['· Bäume an der Wurzel fällen', '#a8937a'],
     ['· Klettern rund um den Stamm, Gleiten, Tauchen', '#a8937a'],

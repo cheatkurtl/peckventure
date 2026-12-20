@@ -80,6 +80,30 @@ Im Kreativmodus bist du unverwundbar, kannst fliegen, baust Blöcke sofort ab, B
 
 Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Auf einem Dauerserver steuert der Server Zeit, Wetter und Gegner.
 
+## Tiere, Hunger und Kochen (3D)
+
+**Tiere** leben friedlich an der Oberfläche und laufen weg, wenn du ihnen zu nahe kommst oder sie pickst:
+- **Wachtel** – legt ab und zu ein Ei, lässt Wachteleier fallen
+- **Eichhörnchen** – sehr scheu, lässt Haselnüsse fallen
+- **Igel** – rollt sich ein, wenn du nah kommst; Stacheln, manchmal eine Schnecke
+- **Schnecke** – langsam, vor allem in der Moorsenke und nachts
+
+Haselnüsse fallen auch manchmal aus Eichenlaub.
+
+**Hunger:** Die zehn Nüsse neben der Ausdauer zeigen deine Sättigung. Sie sinkt langsam, schneller beim Sprinten, Fliegen und Picken. Bist du satt (mehr als 7 Nüsse), heilst du von selbst. Bei leerem Magen verlierst du Leben, aber nie unter 10. Essen: Rechtsklick mit dem Essen in der Hand. Im Kreativmodus gibt es keinen Hunger.
+
+**Kochen:** Baue eine **Feuerstelle** (3 Holz, 3 Stein, 1 Fackel). Rezepte mit Flamme gehen nur, wenn eine Feuerstelle höchstens 4 Blöcke entfernt ist.
+
+| Gericht | Rezept | Sättigung | Leben |
+|---|---|---|---|
+| Spiegelei | 1 Wachtelei | 6 | 10 |
+| Röstnüsse | 3 Haselnüsse | 6 | 6 |
+| Schneckenragout | 2 Schnecken, 1 Waldpilz | 8 | 14 |
+| Pilzsuppe | 3 Waldpilze | 8 | 16 |
+| Nusskuchen | 4 Haselnüsse, 1 Wachtelei, 2 Beeren | 16 | 30 |
+
+Roh essbar: Beere, Larve, Waldpilz, Haselnuss, Wachtelei, Schnecke.
+
 ## Bauen und Truhen (3D)
 
 An der Werkbank (Tab) gibt es Baublöcke:

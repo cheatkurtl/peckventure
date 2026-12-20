@@ -348,6 +348,15 @@ const stained = (name, dark, light) => make(name, t => {
 });
 stained('darkplank', rgb('#2a1a10'), rgb('#6a4628'));
 stained('lightplank', rgb('#a08a60'), rgb('#f0e2bc'));
+make16('campfire', plant(t => {
+  // Holzscheite über Kreuz, darüber Flammen
+  for (let x = 1; x < 15; x++) { const y = 14 - Math.round(Math.abs(x - 7.5) * 0.15); t.set(x, y, rgb('#6b4428')); t.set(x, y + 1, rgb('#4e2e1a')); }
+  for (let k = 0; k < 6; k++) { t.set(3 + k, 9 + k, rgb('#8a5a33')); t.set(12 - k, 9 + k, rgb('#7a4a2a')); }
+  for (let x = 2; x < 14; x++) for (let y = 2; y < 13; y++) {
+    const w = 5.2 - (13 - y) * 0.42 + Math.sin(x * 1.7 + y) * 0.6, d = Math.abs(x - 7.5);
+    if (d < w) t.set(x, y, d < w * 0.45 && y > 6 ? rgb('#fff0a0') : d < w * 0.75 ? rgb('#ffb030') : rgb('#e8502a'));
+  }
+}));
 make('glass', t => {
   const tint = rgb('#cfeaf4');
   t.each(() => [tint[0], tint[1], tint[2], 0]);
@@ -411,7 +420,7 @@ export function blockIcon(tex) {
   const img = g.createImageData(16, 16);
   const put = (x, y, col, f, a) => { if (x < 0 || y < 0 || x > 15 || y > 15 || a < 0.5) return; const k = (y * 16 + x) * 4; img.data[k] = col[0] * f; img.data[k + 1] = col[1] * f; img.data[k + 2] = col[2] * f; img.data[k + 3] = 255; };
   const top = T3[tex[0]], side = T3[tex[1]];
-  if (tex[0] === tex[1] && ['tallgrass', 'flower', 'bush', 'glowshroom', 'heartroot', 'lootnest', 'torch', 'fern', 'mushroom', 'platform'].includes(tex[0])) {
+  if (tex[0] === tex[1] && ['tallgrass', 'flower', 'bush', 'glowshroom', 'heartroot', 'lootnest', 'torch', 'fern', 'mushroom', 'platform', 'campfire'].includes(tex[0])) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const p = top.get(x * IK, y * IK); put(x, y, p, 1, p[3]); }
   } else {
     // Oberseite als Raute
