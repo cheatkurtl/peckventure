@@ -289,8 +289,13 @@ export const NPC = {
   k: null,
   init() {
     if (this.k && this.k.model) { G.scene.remove(this.k.model.root); }
-    const sx = World.spawn[0] + 5, sz = World.spawn[2] - 3;
-    const y = World.topSolid(sx, sz) + 1;
+    // freier Platz auf dem Boden nahe dem Startpunkt (nicht in einer Baumkrone)
+    let sx = World.spawn[0] + 5, sz = World.spawn[2] - 3, y = World.surfaceY(sx, sz) + 1;
+    search: for (let r = 3; r < 14; r++) for (let a = 0; a < 16; a++) {
+      const x = Math.floor(World.spawn[0] + Math.cos(a / 16 * 6.283) * r), z = Math.floor(World.spawn[2] + Math.sin(a / 16 * 6.283) * r);
+      const gy = World.surfaceY(x, z);
+      if (World.get(x, gy + 1, z) === AIR && World.get(x, gy + 2, z) === AIR && World.get(x, gy, z) !== 28 && Math.abs(gy - World.spawn[1]) < 4) { sx = x; sz = z; y = gy + 1; break search; }
+    }
     this.k = { home: [sx, sz], x: sx + 0.5, y, z: sz + 0.5, vx: 0, vy: 0, vz: 0, hw: 0.18, h: 0.4, stepUp: true, yaw: 0, t: 0, walk: 0, say: '', sayT: 0, model: buildKuno() };
     G.scene.add(this.k.model.root);
   },

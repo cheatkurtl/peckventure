@@ -208,11 +208,11 @@ export const World = {
         if (r < dens) { this.tree(x, h + 1, z, BIOMES[b].tree, R); continue; }
         const r2 = hash2(x, z, S + 78);
         if (top === GRASS || top === SWAMPGRASS) {
-          if (r2 < 0.16) this.b[k * WY + h + 1] = TALLGRASS;
-          else if (r2 < 0.19) this.b[k * WY + h + 1] = b === 5 ? FLOWER : FERN;
-          else if (r2 < 0.205) this.b[k * WY + h + 1] = FLOWER;
-          else if (r2 < 0.212) this.b[k * WY + h + 1] = BUSH;
-          else if (r2 < 0.216) this.b[k * WY + h + 1] = MUSHROOM;
+          if (r2 < 0.09) this.b[k * WY + h + 1] = TALLGRASS;
+          else if (r2 < 0.12) this.b[k * WY + h + 1] = b === 5 ? FLOWER : FERN;
+          else if (r2 < 0.135) this.b[k * WY + h + 1] = FLOWER;
+          else if (r2 < 0.142) this.b[k * WY + h + 1] = BUSH;
+          else if (r2 < 0.146) this.b[k * WY + h + 1] = MUSHROOM;
           else if (b === 5 && r2 < 0.32) this.b[k * WY + h + 1] = FLOWER;
         } else if (top === SNOW && r2 < 0.04) this.b[k * WY + h + 1] = FERN;
       }

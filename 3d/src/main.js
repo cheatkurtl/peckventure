@@ -520,7 +520,7 @@ export const Main = {
     return UI.btn(x + w / 2 - 40, y + h - 22, 80, 15, 'Zurück') || kp.Escape;
   },
   drawOptions() {
-    const w = 260, h = 196, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    const w = 260, h = 213, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
     UI.panel(x, y, w, h, 'Optionen');
     let yy = y + 14;
     const row = (l) => { text(l, x + 12, yy, COL.ink, 1, 0); };
@@ -533,6 +533,7 @@ export const Main = {
     const res = [0.6, 0.75, 1];
     row('Auflösung'); if (UI.btn(x + 120, yy - 3, 120, 13, Math.round((opts.res3 || 1) * 100) + ' %')) { const i = res.indexOf(opts.res3 || 1); opts.res3 = res[(i + 1) % res.length]; R.applyOpts(); } yy += 17;
     row('Leuchten (Bloom)'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.bloom3 === false ? 'Aus' : 'An')) { opts.bloom3 = opts.bloom3 === false; R.applyOpts(); } yy += 17;
+    row('Sonnenschatten'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.shadows3 === false ? 'Aus' : 'An')) opts.shadows3 = opts.shadows3 === false; yy += 17;
     row('Bildschirmwackeln'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.shake === false ? 'Aus' : 'An')) opts.shake = opts.shake === false; yy += 17;
     row('Maus Y umkehren'); if (UI.btn(x + 120, yy - 3, 120, 13, opts.invY3 ? 'An' : 'Aus')) opts.invY3 = !opts.invY3; yy += 17;
     Snd.applyVol && Snd.applyVol();

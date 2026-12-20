@@ -64,12 +64,24 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 
+const DEPTH_VS = /* glsl */`
+in vec4 aL;
+out vec2 vUv; out float vLayer;
+void main() { vUv = uv; vLayer = aL.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const DEPTH_FS = /* glsl */`
+precision highp sampler2DArray;
+uniform sampler2DArray uTex;
+in vec2 vUv; in float vLayer;
+layout(location = 0) out vec4 fragColor;
+void main() { if (texture(uTex, vec3(vUv, vLayer)).a < 0.5) discard; fragColor = vec4(1.0); }`;
+
 const TERRAIN_FS = /* glsl */`
 precision highp sampler2DArray;
 uniform sampler2DArray uTex;
 uniform vec3 uSkyCol; uniform vec3 uAmb; uniform vec3 uTorch; uniform vec3 uFogCol;
 uniform float uFogFar; uniform float uTime; uniform float uUnder; uniform float uFlash;
 layout(location = 0) out vec4 fragColor;
+uniform sampler2D uShadowMap; uniform mat4 uShadowM; uniform float uShadowOn; uniform vec3 uSunDirW;
 in vec2 vUv;
 flat in float vLayer;
 in float vSky; in float vBlk; in float vAO; in float vShade;
@@ -86,7 +98,26 @@ void main() {
     if (t.a < 0.5) discard;
   #endif
   vec3 albedo = t.rgb;
-  float sky = pow(vSky, 1.6);
+  // Sonnenschatten aus der Schattenkarte (4 Proben, weiche Kanten)
+  float sunVis = 1.0;
+  if (uShadowOn > 0.01 && vSky > 0.3) {
+    vec3 N = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+    vec4 sh = uShadowM * vec4(vWPos + N * 0.06 + uSunDirW * 0.04, 1.0);
+    vec3 sc = sh.xyz / sh.w;
+    if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
+      float s = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec2 o = vec2(float(i % 2) - 0.5, float(i / 2) - 0.5) * (1.4 / 2048.0);
+        s += step(sc.z - 0.0006, texture(uShadowMap, sc.xy + o).r);
+      }
+      s *= 0.25;
+      float ndl = dot(N, uSunDirW);
+      float facing = mod(floor(vFlags / 1.0), 2.0) > 0.5 ? 1.0 : smoothstep(-0.05, 0.2, ndl);
+      float edge = smoothstep(0.0, 0.08, min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y)));
+      sunVis = mix(1.0, min(s, facing), edge);
+    }
+  }
+  float sky = pow(vSky, 1.6) * (1.0 - uShadowOn * 0.5 * (1.0 - sunVis));
   float blk = pow(vBlk, 2.1) * 1.15;
   vec3 light = uSkyCol * sky + uTorch * blk + uAmb * (0.35 + 0.65 * sky) + vec3(uFlash) * sky;
   light *= vAO * vShade;
@@ -168,7 +199,18 @@ export const R = {
       uTex: { value: tex }, uTime: { value: 0 }, uSkyCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.1, 0.1, 0.12) },
       uTorch: { value: new THREE.Color(1.3, 0.82, 0.45) }, uFogCol: { value: new THREE.Color(0.6, 0.75, 0.9) }, uFogFar: { value: 100 },
       uUnder: { value: 0 }, uFlash: { value: 0 },
+      uShadowMap: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) },
     };
+    // Schattenkarte: Gelände aus Sonnenrichtung in eine Tiefentextur
+    const SM = 2048;
+    this.shadowRT = new THREE.WebGLRenderTarget(SM, SM, { depthBuffer: true });
+    this.shadowRT.depthTexture = new THREE.DepthTexture(SM, SM, THREE.UnsignedIntType);
+    this.shadowRT.depthTexture.minFilter = this.shadowRT.depthTexture.magFilter = THREE.NearestFilter;
+    this.uniforms.uShadowMap.value = this.shadowRT.depthTexture;
+    this.shadowCam = new THREE.OrthographicCamera(-60, 60, 60, -60, 1, 300);
+    this.shadowCam.layers.set(1);
+    this.depthMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: DEPTH_VS, fragmentShader: DEPTH_FS, uniforms: { uTex: { value: tex } }, side: THREE.DoubleSide });
+    this.shadowFrame = 0;
     const mk = (defs, o) => new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: TERRAIN_VS, fragmentShader: TERRAIN_FS, uniforms: this.uniforms, defines: defs }, o));
     this.matOp = mk({}, {});
     this.matCut = mk({}, { side: THREE.DoubleSide });
@@ -245,6 +287,7 @@ export const R = {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x + CS / 2, y + CS / 2, z + CS / 2), CS * 0.9);
     const m = new THREE.Mesh(g, mat);
     m.matrixAutoUpdate = false;
+    if (mat !== this.matWat) m.layers.enable(1);
     this.scene.add(m);
     return m;
   },
@@ -320,7 +363,35 @@ export const R = {
     this.sun.intensity = day * 1.3 * wd; this.sun.position.copy(camPos).addScaledVector(sd, 50); this.sun.target.position.copy(camPos);
     this.sky.position.copy(camPos);
     if (this.grade) this.grade.uniforms.uWarm.value = dusk;
+    this.shadowStrength = THREE.MathUtils.clamp(sd.y * 4, 0, 1) * (1 - weatherDark * 0.9);
     return { day, sd };
+  },
+  _sv: new THREE.Vector3(), _sp: new THREE.Vector3(), _bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
+  renderShadows(camPos) {
+    const sd = this.skyU.uSunDir.value, on = opts.shadows3 !== false && sd.y > 0.06 ? this.shadowStrength : 0;
+    this.uniforms.uShadowOn.value = on;
+    if (on <= 0.01) return;
+    // alle 2 Bilder neu (Sonne wandert langsam, Bäume fallen selten)
+    if ((this.shadowFrame++ & 1) && this._lastSC && this._lastSC.distanceToSquared(camPos) < 4) return;
+    const c = this.shadowCam, ts = 120 / 2048;
+    this.uniforms.uSunDirW.value.copy(sd);
+    c.position.copy(camPos).addScaledVector(sd, 150); c.lookAt(camPos); c.updateMatrixWorld();
+    // auf Texel einrasten, damit Schattenkanten beim Laufen nicht flimmern
+    const p = this._sp.copy(camPos).applyMatrix4(c.matrixWorldInverse);
+    const dx = p.x - Math.round(p.x / ts) * ts, dy = p.y - Math.round(p.y / ts) * ts;
+    const right = this._sv.set(1, 0, 0).applyQuaternion(c.quaternion);
+    c.position.addScaledVector(right, dx);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(c.quaternion);
+    c.position.addScaledVector(up, dy);
+    c.updateMatrixWorld();
+    this.uniforms.uShadowM.value.copy(this._bias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+    const r = this.renderer, prevT = r.getRenderTarget();
+    this.scene.overrideMaterial = this.depthMat;
+    r.setRenderTarget(this.shadowRT); r.clear();
+    r.render(this.scene, c);
+    r.setRenderTarget(prevT);
+    this.scene.overrideMaterial = null;
+    this._lastSC = (this._lastSC || new THREE.Vector3()).copy(camPos);
   },
   render(dt, camPos) {
     this.uniforms.uTime.value += dt; this.skyU.uTime.value = this.uniforms.uTime.value;
@@ -332,7 +403,8 @@ export const R = {
       this.clouds.position.set(WX / 2 + off, 132, WZ / 2);
       this.clouds.material.color.copy(this.skyU.uHorizon.value).lerp(this.uniforms.uSkyCol.value, 0.5).multiplyScalar(0.92);
     }
-    if (this.bloom.enabled || true) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+    this.renderShadows(camPos);
+    this.composer.render();
   },
 };
 void WX; void WY; void WZ;

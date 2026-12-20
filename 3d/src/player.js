@@ -497,7 +497,7 @@ export function updateCamera(P, dt) {
   } else {
     // Kamera hinter dem Specht, Kollision mit Blöcken
     const want = cam.dist;
-    const hit = World.raycast(cam.cx, cam.cy, cam.cz, -d.x, -d.y, -d.z, want + 0.3, id => OPAQ[id] === 1);
+    const hit = World.raycast(cam.cx, cam.cy, cam.cz, -d.x, -d.y, -d.z, want + 0.3, id => OPAQ[id] === 1 || RT[id] === 2);
     let dist = want;
     if (hit) dist = Math.max(0.6, hit.t - 0.25);
     cam.curDist = cam.curDist ? Math.min(dist, lerp(cam.curDist, dist, 0.15)) : dist;
