@@ -2,7 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 const A = path.join(__dirname, '..', 'android', 'app');
-const ver = process.argv[2] || require('../package.json').version;
+const arg = process.argv[2] || '';
+const ver = /^\d+\.\d+\.\d+$/.test(arg) ? arg : require('../package.json').version;  // Branch-Builds: Version aus package.json
 const [ma, mi, pa] = ver.split('.').map(n => parseInt(n, 10) || 0);
 const code = ma * 10000 + mi * 100 + pa;
 

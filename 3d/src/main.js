@@ -209,6 +209,7 @@ const Touch = {
   },
   activate() {
     if (!this.active) this.active = true;
+    UI.touch = true;
     Main.noLock = true; Snd.unlock();
   },
   start(t) {
@@ -340,7 +341,7 @@ export const Main = {
     Weather.init(R.scene);
     UI.init(); Ach.load(); mpSetup(); Touch.init();
     if (IS_MOBILE && !opts.mobileInit) { Object.assign(opts, { mobileInit: 1, rd3: 64, res3: 0.75, bloom3: false, shadows3: false }); saveOpts(); R.applyOpts(); }
-    if (IS_MOBILE) this.noLock = true;
+    if (IS_MOBILE) { this.noLock = true; UI.touch = true; }
     TextIn.val.name = opts.mpName || ('Specht' + (100 + Math.floor(Math.random() * 900))); TextIn.val.addr = opts.mpAddr || '';
     Menu3D.build();
     const bg = this.makeMenuBg(); Menu3D.scene.background = bg;

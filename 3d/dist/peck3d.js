@@ -34630,6 +34630,19 @@ void main() {
   void clamp;
 
   // src/ui3.js
+  var MAPCOL = { me: "#ff3a3a", peer: "#7aff8a", sleep: "#ffd76a", kuno: "#7fa8e0", room: "#c9a26a", boss: "#ff8a00" };
+  var LEGEND_TERRAIN = [
+    ["#5fa83a", "Wiese"],
+    ["#3f8a2e", "Laubwald"],
+    ["#8cc04a", "Birkenhain"],
+    ["#d8742a", "Herbstwald"],
+    ["#2b5e48", "Nadelwald"],
+    ["#4f7a3a", "Moor"],
+    ["#e8f0f8", "Schnee"],
+    ["#6d6f78", "Fels"],
+    ["#d8c88a", "Sand"],
+    ["#3a78c0", "Wasser"]
+  ];
   var COL = {
     wood0: "#1e120c",
     wood1: "#3a2618",
@@ -35162,8 +35175,9 @@ void main() {
       text(BIOMES[World.biomeAt(P2.x, P2.z)].n + " \xB7 H\xF6he " + Math.floor(P2.y), mx + mw, my + mh + 15, COL.dim, 1, 2, "#000");
     },
     drawMap(P2) {
-      const pad = 16, w = VW - pad * 2, h = VH - pad * 2 - 10;
-      this.panel(pad - 6, pad - 6, w + 12, h + 12, "Karte");
+      const pad = 16, legW = VW >= 420 ? 112 : 0;
+      const w = VW - pad * 2 - (legW ? legW + 8 : 0), h = VH - pad * 2 - 10;
+      this.panel(pad - 6, pad - 6, VW - pad * 2 + 12, h + 12, "Karte");
       if (this.mapDirty) {
         this.mapG.putImageData(this.mapImg, 0, 0);
         this.mapDirty = false;
@@ -35188,15 +35202,62 @@ void main() {
         ctx.fillStyle = col;
         ctx.fillRect(Math.round(ox + x * z) - s, Math.round(oy + y * z) - s, s * 2 + 1, s * 2 + 1);
       };
-      mark(P2.spawn[0], P2.spawn[2], "#ffd76a", 1);
-      if (NPC.k) mark(NPC.k.x, NPC.k.z, "#7fa8e0", 1);
+      for (const r of World.rooms || []) mark(r[0] + r[3] / 2, r[2] + r[4] / 2, MAPCOL.room, 1);
+      mark(P2.spawn[0], P2.spawn[2], MAPCOL.sleep, 1);
+      if (NPC.k) mark(NPC.k.x, NPC.k.z, MAPCOL.kuno, 1);
       if (G.boss && G.boss.alive) {
         const c = G.boss.center();
-        mark(c[0], c[2], "#ff8a00", 2);
+        mark(c[0], c[2], MAPCOL.boss, 2);
       }
-      mark(P2.x, P2.z, (G.frame >> 4) % 2 ? "#ff3a3a" : "#ffffff", 2);
+      if (MP.on) {
+        for (const p of MP.peers.values()) if (p.P && p.P.model && p.P.model.root.visible) {
+          mark(p.P.x, p.P.z, MAPCOL.peer, 1);
+          text(p.name, Math.round(ox + p.P.x * z), Math.round(oy + p.P.z * z) - 10, MAPCOL.peer, 1, 1, "#000");
+        }
+      }
+      mark(P2.x, P2.z, (G.frame >> 4) % 2 ? MAPCOL.me : "#ffffff", 2);
       ctx.restore();
-      text("Mausrad: Zoom  \xB7  M: schlie\xDFen  \xB7  gelb: Schlafplatz  \xB7  blau: Kuno", VW / 2, VH - pad - 2, COL.dim, 1, 1);
+      if (legW) this.drawLegend(VW - pad - legW, pad, legW, h);
+      text(this.touch ? "Schlie\xDFen: Knopf oben" : "Mausrad: Zoom  \xB7  M: schlie\xDFen", pad + w / 2, VH - pad - 2, COL.dim, 1, 1);
+    },
+    // Legende rechts neben der Karte
+    drawLegend(x, y, w, h) {
+      ctx.fillStyle = "rgba(18,10,6,0.55)";
+      ctx.fillRect(x, y, w, h);
+      let yy = y + 5;
+      const head = (t) => {
+        text(t, x + 6, yy, COL.gold, 1, 0);
+        yy += 11;
+      };
+      const row = (col, label, dot) => {
+        if (yy > y + h - 10) return;
+        ctx.fillStyle = "#000";
+        ctx.fillRect(x + 6, yy - 1, 9, 9);
+        ctx.fillStyle = col;
+        if (dot) ctx.fillRect(x + 8, yy + 1, 5, 5);
+        else ctx.fillRect(x + 7, yy, 7, 7);
+        text(label, x + 19, yy, COL.ink, 1, 0);
+        yy += 10;
+      };
+      head("Zeichen");
+      row(MAPCOL.me, "Du", true);
+      if (MP.on) row(MAPCOL.peer, "Mitspieler", true);
+      row(MAPCOL.sleep, "Schlafplatz", true);
+      row(MAPCOL.kuno, "Kuno (H\xE4ndler)", true);
+      row(MAPCOL.room, "Nest-Versteck", true);
+      if (G.boss && G.boss.alive) row(MAPCOL.boss, "Boss", true);
+      yy += 4;
+      head("Gel\xE4nde");
+      for (const [c, l] of LEGEND_TERRAIN) row(c, l, false);
+      if (yy < y + h - 22) {
+        yy += 4;
+        wrapText("Hell = hoch, dunkel = tief", w - 10).forEach((l) => {
+          if (yy < y + h - 8) {
+            text(l, x + 6, yy, COL.dim, 1, 0);
+            yy += 9;
+          }
+        });
+      }
     },
     // ============================================================
     //  Rucksack & Werkbank
@@ -35943,6 +36004,7 @@ void main() {
     },
     activate() {
       if (!this.active) this.active = true;
+      UI.touch = true;
       Main.noLock = true;
       Snd.unlock();
     },
@@ -36218,7 +36280,10 @@ void main() {
         saveOpts();
         R2.applyOpts();
       }
-      if (IS_MOBILE) this.noLock = true;
+      if (IS_MOBILE) {
+        this.noLock = true;
+        UI.touch = true;
+      }
       TextIn.val.name = opts.mpName || "Specht" + (100 + Math.floor(Math.random() * 900));
       TextIn.val.addr = opts.mpAddr || "";
       Menu3D.build();
