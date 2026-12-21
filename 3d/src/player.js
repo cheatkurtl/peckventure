@@ -454,9 +454,17 @@ export function hungerUpdate(P, dt) {
 // ---------- Schaden ----------
 // Todesursachen – die Meldung beim Sterben richtet sich danach
 const FALL_MSG = ['Du bist vom Ast gefallen...', 'Zu tief gestürzt. Flügel auf (Leertaste) bremst!', 'Der Waldboden war härter als gedacht.', 'Ein Specht fliegt besser, als er fällt.'];
-const ENEMY_MSG = ['%s hat dich erwischt.', 'Von %s besiegt.', '%s war diesmal schneller.', 'Gegen %s hat es nicht gereicht.'];
+const ENEMY_MSG = ['%s hat dich erwischt.', 'Von %s besiegt.', '%s war diesmal schneller.', 'Bei %s hattest du keine Chance.'];
 const ART = { 'Borkenkäfer': 'einem Borkenkäfer', 'Käferbrut': 'der Käferbrut', 'Wespe': 'einer Wespe', 'Fledermaus': 'einer Fledermaus', 'Natter': 'einer Natter', 'Marder': 'einem Marder', 'Höhlenspinne': 'einer Höhlenspinne', 'Sperber': 'einem Sperber' };
 const NOM = { 'Borkenkäfer': 'Ein Borkenkäfer', 'Käferbrut': 'Die Käferbrut', 'Wespe': 'Eine Wespe', 'Fledermaus': 'Eine Fledermaus', 'Natter': 'Eine Natter', 'Marder': 'Ein Marder', 'Höhlenspinne': 'Eine Höhlenspinne', 'Sperber': 'Ein Sperber' };
+// Chat-Zeile für Mitspieler: "<Name> wurde von einem Marder besiegt."
+export function deathChat(cause) {
+  if (!cause || cause.kind === 'fall') return 'ist abgestürzt.';
+  if (cause.kind === 'boss') return 'wurde von ' + cause.name + ' besiegt.';
+  if (cause.kind === 'enemy') return 'wurde von ' + (ART[cause.name] || cause.name) + ' besiegt.';
+  if (cause.kind === 'proj') return 'wurde getroffen und ist gestorben.';
+  return 'ist gestorben.';
+}
 function deathMessage(cause) {
   const pickOne = a => a[Math.floor(Math.random() * a.length)];
   if (!cause || cause.kind === 'fall') return pickOne(FALL_MSG);

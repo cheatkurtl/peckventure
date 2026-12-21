@@ -40,7 +40,14 @@ export function spawnEnemy(type, x, y, z, minion) {
 }
 export function removeEnemy(e) { const i = G.enemies.indexOf(e); if (i < 0) return; G.scene.remove(e.model.root); e.model.dispose(); G.enemies.splice(i, 1); if (e.netId && !e.remote && Net.gone) Net.gone(e); }
 // Mehrspieler-Haken für Tiere (setzt animalsync.js)
-export const Net = { hit: null, loot: null, gone: null };
+export const Net = { hit: null, loot: null, gone: null, targets: null, hurtPeer: null };
+// nächstes Ziel: der eigene Specht oder ein Mitspieler (im Mehrspieler)
+function pickTarget(e, P) {
+  if (!Net.targets) return P;
+  let best = P, bd = P.dead ? 1e9 : (P.x - e.x) ** 2 + (P.y - e.y) ** 2 + (P.z - e.z) ** 2;
+  for (const t of Net.targets()) { if (t.dead) continue; const d = (t.x - e.x) ** 2 + (t.y - e.y) ** 2 + (t.z - e.z) ** 2; if (d < bd) { bd = d; best = t; } }
+  return best;
+}
 
 export function hurtEnemy(e, dmg, src, light) {
   const crit = Math.random() < 0.1;
@@ -58,12 +65,16 @@ export function hurtEnemy(e, dmg, src, light) {
 export function killEnemy(e, drum) {
   Snd.play('kill');
   Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 18, 3.5);
-  if (!(e.passive && e.killer)) for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x, e.y + 0.3, e.z);
-  if (e.passive) {
-    stat('animal_' + e.type);
-    if (e.killer && Net.loot) { const l = []; for (const [id, a, b, p] of e.drops) if (Math.random() < p) l.push([id, irnd(a, b)]); Net.loot(e, l); }
+  // von einem Mitspieler erlegt: Beute und Zählung gehen an ihn
+  if (e.killer && Net.loot) {
+    const l = [];
+    for (const [id, a, b, p] of e.drops) if (Math.random() < p) l.push([id, irnd(a, b)]);
+    if (!e.passive && Math.random() < 0.12) l.push(['larve', 1]);
+    Net.loot(e, l);
     removeEnemy(e); return;
   }
+  for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x, e.y + 0.3, e.z);
+  if (e.passive) { stat('animal_' + e.type); removeEnemy(e); return; }
   if (Math.random() < 0.12) spawnDrop('larve', 1, e.x, e.y + 0.3, e.z);
   if (e.type === 'goldbeetle') { toast('Goldkäfer erwischt! Was für ein Schatz.', '#ffd76a'); stat('gold'); }
   G.kills++; stat('kill_' + e.type);
@@ -93,7 +104,9 @@ function remoteUpdate(e, dt, P) {
   const far = Math.hypot(tx - e.x, ty - e.y, tz - e.z) > 6;
   e.x += (tx - e.x) * (far ? 1 : 0.2); e.y += (ty - e.y) * (far ? 1 : 0.2); e.z += (tz - e.z) * (far ? 1 : 0.2);
   e.vx = (e.x - ox) / dt; e.vz = (e.z - oz) / dt; e.vy = 0; e.onGround = true;
-  e.yaw = yaw; e.curl = !!(fl & 1);
+  let dy = yaw - e.yaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
+  e.yaw += far ? dy : dy * 0.3; e.curl = !!(fl & 1);
+  if (e.fly) e.vy = (ty - e.y) * 2;
   animalSound(e, P);
   poseModel(e);
 }
@@ -113,10 +126,13 @@ export function enemyUpdate(e, dt, P, night) {
   if (e.flash > 0) e.flash--;
   if (e.cd > 0) e.cd--;
   if (e.kb > 0) e.kb--;
+  if (e.hitCd > 0) e.hitCd--;
+  const me = P;
+  P = pickTarget(e, me);
   const dist = P.dead ? 999 : near(e, P);
   const dx = P.x - e.x, dz = P.z - e.z, dl = Math.hypot(dx, dz) || 1;
-  // Verschwinden, wenn weit weg
-  if (dist > 90) { removeEnemy(e); return; }
+  // Verschwinden, wenn weit weg (vom eigenen Specht und allen Mitspielern)
+  if (dist > 90 && (P === me || me.dead || near(e, me) > 90)) { removeEnemy(e); return; }
   if (e.fly) {
     let tx = 0, ty = 0, tz = 0;
     if (e.ai === 'bat') {
@@ -167,7 +183,10 @@ export function enemyUpdate(e, dt, P, night) {
   }
   if (Math.hypot(e.vx, e.vz) > 0.2) e.yaw = Math.atan2(e.vx, e.vz);
   // Treffer am Spieler
-  if (e.dmg > 0 && !P.dead && dist < e.hw + 0.45 && Math.abs(P.y + 0.25 - (e.y + e.h / 2)) < e.h / 2 + 0.45) hurtPlayer(P, e.dmg, e);
+  if (e.dmg > 0 && !P.dead && dist < e.hw + 0.45 && Math.abs(P.y + 0.25 - (e.y + e.h / 2)) < e.h / 2 + 0.45) {
+    if (P === me) hurtPlayer(P, e.dmg, e);
+    else if (!(e.hitCd > 0) && Net.hurtPeer) { e.hitCd = 45; Net.hurtPeer(P, e); }
+  }
   poseModel(e);
 }
 function poseModel(e) {

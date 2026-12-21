@@ -7,7 +7,7 @@
 import { World } from './world.js';
 import { G, toast } from './state.js';
 import { buildWoodpecker } from './models.js';
-import { playerVisual } from './player.js';
+import { playerVisual, deathChat } from './player.js';
 
 export const MP_PORT = 24680;
 const PROTO = 1;
@@ -73,12 +73,20 @@ export const MP = {
       case 'roster': for (const p of m.list) this.peer(p.id, p.name); break;
       case 'join': this.peer(m.id, m.name); this.say(null, m.name + ' ist der Welt beigetreten.', '#9ee07a'); Snd.play('bird'); break;
       case 'left': { const p = this.peers.get(m.id); if (p) { this.removePeer(p); this.peers.delete(m.id); } this.say(null, (m.name || 'Ein Specht') + ' hat die Welt verlassen.', '#ffb070'); break; }
-      case 'p': { const p = this.peer(m.from); p.tgt = m.s; p.seen = performance.now(); if (!p.cur) p.cur = m.s.slice(); break; }
+      case 'p': {
+        if (!Array.isArray(m.s)) break;
+        const p = this.peer(m.from), now = performance.now();
+        p.tgt = m.s; p.seen = now; if (!p.cur) p.cur = m.s.slice();
+        // Verlauf für weiches Nachführen (wir zeigen Mitspieler ~120 ms in der Vergangenheit)
+        (p.buf = p.buf || []).push([now, m.s]); if (p.buf.length > 12) p.buf.shift();
+        break;
+      }
+      case 'died': { const p = this.peers.get(m.from); this.say(null, (p ? p.name : 'Ein Specht') + ' ' + String(m.msg || 'ist gestorben.').slice(0, 80), '#ff9c7a'); break; }
       case 'b': this.applyBlocks(m.l); break;
       case 'chat': { const p = this.peers.get(m.from); this.say(p ? p.name : '?', m.msg); Snd.play('ui'); break; }
       case 'time': if (!this.isHost) { G.time = m.time; G.day = m.day; if (this.handlers.weather) this.handlers.weather(m.rain); } break;
       case 'peck': { const p = this.peers.get(m.from); if (p) p.peckT = 6; break; }
-      case 'an': case 'ahit': case 'aloot': case 'agone': if (this.handlers[m.t]) this.handlers[m.t](m); break;
+      case 'an': case 'ahit': case 'aloot': case 'agone': case 'phurt': if (this.handlers[m.t]) this.handlers[m.t](m); break;
       case 'chest': { if (typeof m.k !== 'string') break; if (Array.isArray(m.inv)) World.chests[m.k] = m.inv; else delete World.chests[m.k]; break; }
     }
   },
@@ -128,10 +136,12 @@ export const MP = {
     if (++this.sendT >= 4 && this.ready) {
       this.sendT = 0;
       const f = (P.cling ? 1 : 0) | (P.onGround ? 2 : 0) | (P.swim ? 4 : 0) | (P.gliding ? 8 : 0) | (P.dead ? 16 : 0) | (P.flapT > 0 ? 64 : 0);
-      const s = [+P.x.toFixed(2), +P.y.toFixed(2), +P.z.toFixed(2), +P.yaw.toFixed(2), f, +P.vy.toFixed(1), P.armor, P.beak];
+      const s = [+P.x.toFixed(2), +P.y.toFixed(2), +P.z.toFixed(2), +P.yaw.toFixed(2), f, +P.vy.toFixed(1), P.armor, P.beak, Math.max(0, Math.round(P.hp)), Math.round(P.maxhp || 100)];
       const key = s.join(',');
       if (key !== this.last || (this.idle = (this.idle || 0) + 1) > 15) { this.last = key; this.idle = 0; this.send({ t: 'p', s }); }
     }
+    if (P.dead && !this.wasDead) this.send({ t: 'died', msg: deathChat(P.lastCause) });
+    this.wasDead = P.dead;
     if (P.peckT > 0 && !this.pk) this.send({ t: 'peck' });
     this.pk = P.peckT > 0;
     if (this.outBlocks.length) { this.send({ t: 'b', l: this.outBlocks }); this.outBlocks = []; }
@@ -149,11 +159,24 @@ export const MP = {
         G.scene.add(R.model.root);
       }
       const ox = R.x, oz = R.z;
-      const d = Math.hypot(s[0] - R.x, s[1] - R.y, s[2] - R.z);
-      const k = d > 8 ? 1 : 0.25;
-      R.x += (s[0] - R.x) * k; R.y += (s[1] - R.y) * k; R.z += (s[2] - R.z) * k;
+      // Zwischen zwei empfangenen Ständen einblenden (unabhängig von der Bildrate)
+      let tx = s[0], ty = s[1], tz = s[2], tyaw = s[3];
+      const b = p.buf, rt = performance.now() - 120;
+      if (b && b.length > 1) {
+        let i = b.length - 1; while (i > 0 && b[i - 1][0] > rt) i--;
+        if (i > 0 && b[i][0] >= rt) {
+          const [t0, a] = b[i - 1], [t1, c] = b[i], u = Math.min(1, Math.max(0, (rt - t0) / Math.max(1, t1 - t0)));
+          tx = a[0] + (c[0] - a[0]) * u; ty = a[1] + (c[1] - a[1]) * u; tz = a[2] + (c[2] - a[2]) * u;
+          let dy = c[3] - a[3]; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2; tyaw = a[3] + dy * u;
+        }
+      }
+      const d = Math.hypot(tx - R.x, ty - R.y, tz - R.z);
+      const k = d > 8 ? 1 : 1 - Math.pow(0.0005, dt);
+      R.x += (tx - R.x) * k; R.y += (ty - R.y) * k; R.z += (tz - R.z) * k;
       R.vx = (R.x - ox) / dt; R.vz = (R.z - oz) / dt; R.vy = s[5];
-      R.yaw = s[3];
+      let dyaw = tyaw - R.yaw; dyaw -= Math.round(dyaw / (Math.PI * 2)) * Math.PI * 2;
+      R.yaw += dyaw * Math.min(1, k * 1.5);
+      R.hp = s[8]; R.maxhp = s[9];
       R.cling = s[4] & 1 ? {} : null; R.onGround = !!(s[4] & 2); R.swim = !!(s[4] & 4); R.gliding = !!(s[4] & 8); R.dead = !!(s[4] & 16);
       R.flapT = s[4] & 64 ? (R.flapT > 1 ? R.flapT - 1 : 14) : 0;
       if (R.onGround && Math.hypot(R.vx, R.vz) > 0.5) R.hopT++; else R.hopT = 0;

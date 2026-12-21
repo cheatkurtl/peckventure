@@ -656,6 +656,12 @@ export const Main = {
       const tw = textW(p.name) + 6;
       ctx.globalAlpha = 0.6; ctx.fillStyle = '#120a06'; ctx.fillRect(Math.round(sp[0] - tw / 2), Math.round(sp[1] - 2), tw, 11); ctx.globalAlpha = 1;
       text(p.name, Math.round(sp[0]), Math.round(sp[1]), '#ffe9c0', 1, 1);
+      // Lebensbalken, wenn verletzt
+      if (R2.maxhp && R2.hp < R2.maxhp) {
+        const bw = 26, bx = Math.round(sp[0] - bw / 2), by = Math.round(sp[1] + 10), f = Math.max(0, R2.hp / R2.maxhp);
+        ctx.fillStyle = '#120a06'; ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
+        ctx.fillStyle = f > 0.5 ? '#7ad05a' : f > 0.25 ? '#e8c040' : '#e05040'; ctx.fillRect(bx, by, Math.round(bw * f), 2);
+      }
     }
     // Status unter der Uhr
     if (MP.on) text((MP.dedicated ? 'Server ' + MP.server : MP.isHost ? 'Offen' + (MP.ips[0] ? ': ' + MP.ips[0] : ' im Netzwerk') : 'Mehrspieler') + ' · ' + (MP.peers.size + 1) + ' Spieler', VW - 8, 122, '#9ee07a', 1, 2, '#000');
