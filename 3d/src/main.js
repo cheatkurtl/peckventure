@@ -5,7 +5,7 @@
    IT, BEAKS, ARMORS, WINGS, UPG, AIR, LEAVES, GRASS, TALLGRASS, SLEEPNEST, spriteFromMap */
 import * as THREE from 'three';
 import './blocks.js';
-import { World, WX, WZ, WY, SEA, BIOMES } from './world.js';
+import { World, WY, SEA, BIOMES } from './world.js';
 import { RT, WATER, OPAQ, CHEST, CAMPFIRE } from './blocks.js';
 import { R } from './render.js';
 import { texCanvas, TEX_NAMES } from './textures.js';
@@ -52,7 +52,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.7.1';
+const VERSION = '2.8.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -126,7 +126,7 @@ const Weather = {
       if (d[1] < -8) { d[1] = rnd(10, 18); d[0] = rnd(-14, 14); d[2] = rnd(-14, 14); }
       const x = c.x + d[0], y = c.y + d[1], z = c.z + d[2];
       const hx = Math.floor(x), hz = Math.floor(z);
-      if (hx < 0 || hz < 0 || hx >= WX || hz >= WZ || World.height[hz * WX + hx] >= y) continue;
+      if (World.heightAt(hx, hz) >= y) continue;
       this.dm.position.set(x, y, z); this.dm.scale.set(snow ? 4 : 1, snow ? 0.12 : 1, snow ? 4 : 1); this.dm.updateMatrix();
       this.mesh.setMatrixAt(i++, this.dm.matrix);
     }
@@ -778,6 +778,11 @@ export const Main = {
     G.time += 1 / (60 * 60 * 12);
     if (G.time >= 1) { G.time -= 1; G.day++; stat('days'); toast('Tag ' + G.day + ' beginnt.', '#ffe08a'); }
     if (P.dead) { if (P.deadT > 90 && (mouse.lp || kp.Space)) { respawn(P); this.lock(); } }
+    // unendliche Welt: die Gegend unter dem Spieler muss da sein, bevor er sich bewegt
+    if (!World.ready(Math.floor(P.x) >> 4, Math.floor(P.z) >> 4)) {
+      World.ensure(P.x, P.z, 1, 1e9);
+      if (World.solidAt(Math.floor(P.x), Math.floor(P.y), Math.floor(P.z))) P.y = World.topSolid(P.x, P.z) + 1.02;
+    }
     playerUpdate(P, dt, UI.blocking() || !this.locked(), hooks);
     // Gleitstatistik
     if (P.gliding) { this.glideRun = (this.glideRun || 0) + 1; statMax('glideMax', this.glideRun); } else this.glideRun = 0;

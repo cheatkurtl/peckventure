@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { G, addItem, canAdd, countItem, removeItem, toast, stat } from './state.js';
 import { icon } from './icons.js';
-import { World, WX, WZ, WY, BIOMES, SEA } from './world.js';
+import { World, WY, BIOMES, SEA } from './world.js';
 import { SOLID, RT, OPAQ, CAMPFIRE } from './blocks.js';
 import { BOSS_INFO } from './bosses.js';
 import { TRADES, NPC, spawnDrop } from './enemies.js';
@@ -356,32 +356,61 @@ export const UI = {
     }
   },
 
-  // ---------- Minikarte ----------
-  mapCanvas: null, mapImg: null, mapDirty: true,
+  // ---------- Minikarte (unendlich: Kacheln zu 256x256 Blöcken, entstehen beim Erkunden) ----------
+  mapRegions: new Map(), mapDirty: true,
   buildMap() {
-    if (!this.mapCanvas) { this.mapCanvas = document.createElement('canvas'); this.mapCanvas.width = WX; this.mapCanvas.height = WZ; this.mapG = this.mapCanvas.getContext('2d'); this.mapImg = this.mapG.createImageData(WX, WZ); }
-    for (let z = 0; z < WZ; z++) for (let x = 0; x < WX; x++) this.mapPx(x, z);
-    this.mapG.putImageData(this.mapImg, 0, 0);
-    this.explored = this.explored || new Uint8Array(WX * WZ);
+    this.mapRegions = new Map();
+    World.onChunk = (cx, cz) => this.mapChunk(cx, cz);
+    const C = World.colCX, Z = World.colCZ;
+    for (let i = 0; i < C.length; i++) if (C[i] !== 0x7fffffff) this.mapChunk(C[i], Z[i]);
+    this.mapFlush(true);
   },
+  mapRegion(x, z, make) {
+    const rx = x >> 8, rz = z >> 8, k = rx + ',' + rz;
+    let r = this.mapRegions.get(k);
+    if (!r && make) {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d');
+      r = { c, g, img: g.createImageData(256, 256), rx, rz, dirty: true };
+      this.mapRegions.set(k, r);
+    }
+    return r;
+  },
+  mapChunk(cx, cz) { for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) this.mapPx(cx * 16 + x, cz * 16 + z); this.mapDirty = true; },
   mapPx(x, z) {
+    if (!World.loadedAt(x, z)) return;
     let y = WY - 1, id = 0;
-    const base = (z * WX + x) * WY;
-    while (y > 0) { id = World.b[base + y]; if (id && (SOLID[id] || RT[id] === 2 || id === 28)) break; y--; }
+    while (y > 0) { id = World.get(x, y, z); if (id && (SOLID[id] || RT[id] === 2 || id === 28)) break; y--; }
     const t = T[id]; let c = t && t.map ? t.map : '#3a78c0';
     const n = parseInt(c.slice(1), 16);
     const f = 0.6 + (y - SEA) / 70;
-    const k = (z * WX + x) * 4, d = this.mapImg.data;
+    const r = this.mapRegion(x, z, true), k = (((z & 255) << 8) | (x & 255)) * 4, d = r.img.data;
     d[k] = clamp(((n >> 16) & 255) * f, 0, 255); d[k + 1] = clamp(((n >> 8) & 255) * f, 0, 255); d[k + 2] = clamp((n & 255) * f, 0, 255); d[k + 3] = 255;
+    r.dirty = true;
   },
-  mapUpdateAround(x, z) { for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const X = x + dx, Z = z + dz; if (X >= 0 && Z >= 0 && X < WX && Z < WZ) this.mapPx(X, Z); } this.mapDirty = true; },
+  mapUpdateAround(x, z) { for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) this.mapPx(x + dx, z + dz); this.mapDirty = true; },
+  mapFlush(force) {
+    if (!this.mapDirty && !force) return;
+    for (const r of this.mapRegions.values()) if (r.dirty) { r.g.putImageData(r.img, 0, 0); r.dirty = false; }
+    this.mapDirty = false;
+  },
+  // Weltausschnitt (wx0, wz0, Breite ww/wh in Blöcken) in ein Bildschirmrechteck zeichnen
+  mapBlit(wx0, wz0, ww, wh, sx, sy, scale) {
+    for (let rz = Math.floor(wz0 / 256); rz <= Math.floor((wz0 + wh) / 256); rz++) for (let rx = Math.floor(wx0 / 256); rx <= Math.floor((wx0 + ww) / 256); rx++) {
+      const r = this.mapRegions.get(rx + ',' + rz); if (!r) continue;
+      ctx.drawImage(r.c, Math.round(sx + (rx * 256 - wx0) * scale), Math.round(sy + (rz * 256 - wz0) * scale), Math.ceil(256 * scale), Math.ceil(256 * scale));
+    }
+  },
   drawMinimap(P) {
     const mw = 84, mh = 84, mx = VW - mw - 6, my = 6;
-    if (this.mapDirty && G.frame % 20 === 0) { this.mapG.putImageData(this.mapImg, 0, 0); this.mapDirty = false; }
+    if (G.frame % 20 === 0) this.mapFlush();
     ctx.fillStyle = COL.wood0; ctx.fillRect(mx - 3, my - 3, mw + 6, mh + 6);
     ctx.fillStyle = COL.wood3; ctx.fillRect(mx - 2, my - 2, mw + 4, mh + 4);
-    const sx = clamp(Math.round(P.x - mw / 2), 0, WX - mw), sz = clamp(Math.round(P.z - mh / 2), 0, WZ - mh);
-    ctx.drawImage(this.mapCanvas, sx, sz, mw, mh, mx, my, mw, mh);
+    const sx = Math.round(P.x - mw / 2), sz = Math.round(P.z - mh / 2);
+    ctx.fillStyle = '#10141c'; ctx.fillRect(mx, my, mw, mh);
+    ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.imageSmoothingEnabled = false;
+    this.mapBlit(sx, sz, mw, mh, mx, my, 1);
+    ctx.restore();
     // Spieler-Pfeil (Blickrichtung)
     const px = mx + P.x - sx, pz = my + P.z - sz;
     const a = -cam.yaw;
@@ -399,15 +428,15 @@ export const UI = {
     const pad = 16, legW = VW >= 420 ? 112 : 0;
     const w = VW - pad * 2 - (legW ? legW + 8 : 0), h = VH - pad * 2 - 10;
     this.panel(pad - 6, pad - 6, VW - pad * 2 + 12, h + 12, 'Karte');
-    if (this.mapDirty) { this.mapG.putImageData(this.mapImg, 0, 0); this.mapDirty = false; }
-    const z = Math.min(w / WX, h / WZ) * (this.mapZoom || 1);
-    if (mouse.wheel) { this.mapZoom = clamp((this.mapZoom || 1) * (mouse.wheel < 0 ? 1.25 : 0.8), 1, 6); }
-    const cxm = this.mapZoom > 1 ? P.x : WX / 2, czm = this.mapZoom > 1 ? P.z : WZ / 2;
+    this.mapFlush();
+    const z = Math.min(w, h) / 384 * (this.mapZoom || 1);
+    if (mouse.wheel) { this.mapZoom = clamp((this.mapZoom || 1) * (mouse.wheel < 0 ? 1.25 : 0.8), 0.25, 6); }
+    const cxm = P.x, czm = P.z;
     const ox = pad + w / 2 - cxm * z, oy = pad + h / 2 - czm * z;
     ctx.save(); ctx.beginPath(); ctx.rect(pad, pad, w, h); ctx.clip();
     ctx.fillStyle = '#10141c'; ctx.fillRect(pad, pad, w, h);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.mapCanvas, Math.round(ox), Math.round(oy), Math.round(WX * z), Math.round(WZ * z));
+    this.mapBlit(cxm - w / 2 / z, czm - h / 2 / z, w / z, h / z, pad + w / 2 - (w / 2), pad + h / 2 - (h / 2), z);
     const mark = (x, y, col, s) => { ctx.fillStyle = '#000'; ctx.fillRect(Math.round(ox + x * z) - s - 1, Math.round(oy + y * z) - s - 1, s * 2 + 3, s * 2 + 3); ctx.fillStyle = col; ctx.fillRect(Math.round(ox + x * z) - s, Math.round(oy + y * z) - s, s * 2 + 1, s * 2 + 1); };
     for (const r of World.rooms || []) mark(r[0] + r[3] / 2, r[2] + r[4] / 2, MAPCOL.room, 1);
     mark(P.spawn[0], P.spawn[2], MAPCOL.sleep, 1);

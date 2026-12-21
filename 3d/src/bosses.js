@@ -3,7 +3,7 @@
 // ============================================================
 /* global Snd, rnd, pick, clamp, AIR, BEDROCK */
 import * as THREE from 'three';
-import { World, WX, WZ, WY } from './world.js';
+import { World, WY } from './world.js';
 import { SOLID } from './blocks.js';
 import { moveEntity, freeAt } from './physics.js';
 import { G, toast, titleCard, floatText, Parts, shake, stat } from './state.js';
@@ -187,14 +187,14 @@ class Boss {
       this.dir.lerp(want, this.state === 'lunge' ? 0.08 : 0.05).normalize();
       const v = (this.state === 'lunge' ? 0.22 : 0.12) * sp;
       head[0] += this.dir.x * v; head[1] += this.dir.y * v; head[2] += this.dir.z * v;
-      head[1] = clamp(head[1], 2, WY - 4); head[0] = clamp(head[0], 2, WX - 3); head[2] = clamp(head[2], 2, WZ - 3);
+      head[1] = clamp(head[1], 2, WY - 4);
       // Blöcke fressen
       if (this.t % 3 === 0) {
         const hx = Math.floor(head[0]), hy = Math.floor(head[1]), hz = Math.floor(head[2]);
         let ate = 0;
         for (let oy = -1; oy <= 1; oy++) for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) {
           const id = World.get(hx + ox, hy + oy, hz + oz);
-          if (id !== AIR && id !== BEDROCK && (SOLID[id] || id === 28) && World.inside(hx + ox, hy + oy, hz + oz)) { World.b[World.idx(hx + ox, hy + oy, hz + oz)] = AIR; ate++; }
+          if (id !== AIR && id !== BEDROCK && (SOLID[id] || id === 28) && World.inside(hx + ox, hy + oy, hz + oz)) { World.raw(hx + ox, hy + oy, hz + oz, AIR); ate++; }
         }
         if (ate) { World.relight(hx, hy, hz); if (this.t % 9 === 0) Snd.play('dig'); Parts.burst(head[0], head[1], head[2], '#7a4f30', 3, 3); }
       }

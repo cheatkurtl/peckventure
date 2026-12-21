@@ -351,7 +351,7 @@ function fellTree(x, y, z, hooks) {
     // diagonale Äste mitnehmen
     for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (dx || dz) q.push([cx + dx, cy + 1, cz + dz]);
   }
-  for (const [cx, cy, cz] of woodCells) { World.b[World.idx(cx, cy, cz)] = AIR; wood++; n++; seen.add(key(cx, cy, cz)); }
+  for (const [cx, cy, cz] of woodCells) { World.raw(cx, cy, cz, AIR); wood++; n++; seen.add(key(cx, cy, cz)); }
   MP.queueCells(woodCells, AIR);
   // 2) Laub in der Nähe des Holzes (bis 4 Schritte)
   q = woodCells.map(c => [c[0], c[1], c[2], 0]);
@@ -363,7 +363,7 @@ function fellTree(x, y, z, hooks) {
       const id = World.get(nx, ny, nz);
       if (id === LOOTNEST) { hooks.lootNest(nx, ny, nz); continue; }
       if (RT[id] !== 2 || d >= 4) continue;
-      World.b[World.idx(nx, ny, nz)] = AIR; leaves++; n++; MP.queueBlock(nx, ny, nz, AIR);
+      World.raw(nx, ny, nz, AIR); leaves++; n++; MP.queueBlock(nx, ny, nz, AIR);
       if (Math.random() < 0.06) Parts.burst(nx + 0.5, ny + 0.5, nz + 0.5, T[id].map, 2, 1.5, { grav: 1.2, drag: 0.95, life: 80 });
       q.push([nx, ny, nz, d + 1]);
     }

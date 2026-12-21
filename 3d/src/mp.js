@@ -10,7 +10,7 @@ import { buildWoodpecker } from './models.js';
 import { playerVisual, deathChat } from './player.js';
 
 export const MP_PORT = 24680;
-const PROTO = 1;
+const PROTO = 2;
 
 export const MP = {
   ws: null, on: false, isHost: false, id: 0, peers: new Map(), chat: [], ips: [], port: MP_PORT,
@@ -111,8 +111,8 @@ export const MP = {
       let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
       for (let i = 0; i < l.length; i += 4) {
         const x = l[i], y = l[i + 1], z = l[i + 2];
-        if (!World.inside(x, y, z)) continue;
-        World.b[World.idx(x, y, z)] = l[i + 3];
+        if (y < 0 || y >= 96) continue;
+        World.raw(x, y, z, l[i + 3]);
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
       }
       if (x1 >= x0) {

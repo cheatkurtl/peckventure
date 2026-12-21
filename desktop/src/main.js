@@ -341,8 +341,8 @@ async function selfTestDedicated() {
   const { encodeWorld } = require('./dedicated.js');
   const dir = path.join(os.tmpdir(), 'peck-selftest-' + process.pid), port = 24688;
   fs.mkdirSync(dir, { recursive: true });
-  const b = new Uint8Array(384 * 96 * 384); b[5] = 3;
-  fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ v: 1, name: 'Test', world: encodeWorld(b), meta: { seed: 1 }, time: 0.5, day: 2, players: {} }));
+  void encodeWorld;
+  fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ v: 2, name: 'Test', world: '', meta: { seed: 1, inf: 2, edits: { '0,0': [5, 3] } }, time: 0.5, day: 2, players: {} }));
   const child = spawn(process.execPath, [path.join(__dirname, 'dedicated.js'), dir, String(port)], { env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }), stdio: 'ignore', windowsHide: true });
   let pong = null;
   for (let i = 0; i < 40 && !(pong && pong.dedicated); i++) { await new Promise(r => setTimeout(r, 250)); pong = await ping(port, 500); }
@@ -351,14 +351,14 @@ async function selfTestDedicated() {
     const { WebSocket } = require('ws');
     const ws = new WebSocket('ws://127.0.0.1:' + port);
     const t = setTimeout(() => { ws.close(); res(null); }, 5000);
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', proto: 1, name: 'Selbsttest' })));
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', proto: 2, name: 'Selbsttest' })));
     ws.on('message', d => { const m = JSON.parse(d.toString()); if (m.t === 'world') { clearTimeout(t); ws.close(); res(m); } });
     ws.on('error', () => res(null));
   });
   const key = fs.readFileSync(path.join(dir, 'admin.key'), 'utf8');
   await new Promise(res => { const { WebSocket } = require('ws'); const ws = new WebSocket('ws://127.0.0.1:' + port); ws.on('open', () => ws.send(JSON.stringify({ t: 'admin-stop', key }))); ws.on('close', res); ws.on('error', res); });
   await new Promise(r => setTimeout(r, 800));
-  const okWorld = world && world.day === 2 && require('./dedicated.js').decodeWorld(world.world)[5] === 3;
+  const okWorld = world && world.day === 2 && world.meta && world.meta.edits && world.meta.edits['0,0'][1] === 3;
   const stopped = !fs.existsSync(path.join(dir, 'status.json'));
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
   return (okWorld ? 'ok' : 'Welt falsch') + (stopped ? '' : ' (nicht beendet)');

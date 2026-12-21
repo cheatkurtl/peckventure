@@ -2,7 +2,7 @@
 //  PECKVENTURE 3D – Chunk-Mesher mit weichem Licht und Eck-AO
 // ============================================================
 /* global TALLGRASS, BUSH, GLOWSHROOM, HEARTROOT, TORCH, FLOWER_, LOOTNEST */
-import { World, WX, WY, WZ, CS } from './world.js';
+import { World, WY, CS } from './world.js';
 import { RT, OPAQ, TEX, GLOW, WATER, FERN, FLOWER, MUSHROOM } from './blocks.js';
 import { TEX_INDEX } from './textures.js';
 
@@ -29,12 +29,12 @@ class Buf {
     else this.i.push(n, n + 1, n + 2, n, n + 2, n + 3);
     this.n += 4;
   }
-  out() {
+  out(ox, oy, oz) {
     if (!this.n) return null;
     return {
-      // kompaktes Format (16 statt 44 Byte je Ecke): Position in 1/64 Block, Rest als Bytes
+      // kompaktes Format (16 statt 44 Byte je Ecke): Position in 1/64 Block relativ zum Abschnitt, Rest als Bytes
       // 4 Komponenten: Direct3D (ANGLE unter Windows) kennt kein 3×16-Bit-Format und müsste sonst umrechnen
-      pos: (() => { const n = this.p.length / 3, o = new Int16Array(n * 4); for (let i = 0; i < n; i++) { o[i * 4] = Math.round(this.p[i * 3] * 64); o[i * 4 + 1] = Math.round(this.p[i * 3 + 1] * 64); o[i * 4 + 2] = Math.round(this.p[i * 3 + 2] * 64); } return o; })(),
+      pos: (() => { const n = this.p.length / 3, o = new Int16Array(n * 4); for (let i = 0; i < n; i++) { o[i * 4] = Math.round((this.p[i * 3] - ox) * 64); o[i * 4 + 1] = Math.round((this.p[i * 3 + 1] - oy) * 64); o[i * 4 + 2] = Math.round((this.p[i * 3 + 2] - oz) * 64); } return o; })(),
       uv: Uint8Array.from(this.uv, v => Math.round(v * 255)),
       aL: Uint8Array.from(this.l, (v, i) => (i & 3) === 0 ? v : Math.round(v * 255)),
       aS: Uint8Array.from(this.s, (v, i) => (i & 1) === 0 ? Math.round(v * 255) : v),
@@ -53,7 +53,7 @@ export function buildSection(cx, cy, cz) {
   const v = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], uv = [[0, 0], [0, 0], [0, 0], [0, 0]], L = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
   const c = [0, 0, 0], q = [0, 0, 0], U = [0, 0, 0], V = [0, 0, 0];
   for (let z = z0; z < z0 + CS; z++) for (let x = x0; x < x0 + CS; x++) {
-    const colBase = (z * WX + x) * WY;
+    const colBase = World.col(x, z) * WY;
     for (let y = y0; y < y0 + CS; y++) {
       const id = B[colBase + y];
       if (!id) continue;
@@ -137,7 +137,7 @@ export function buildSection(cx, cy, cz) {
       }
     }
   }
-  return { op: op.out(), cut: cut.out(), wat: wat.out() };
+  return { op: op.out(x0, y0, z0), cut: cut.out(x0, y0, z0), wat: wat.out(x0, y0, z0) };
 }
 
 function hash(x, y, z) {
@@ -145,4 +145,4 @@ function hash(x, y, z) {
   h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
-void WZ; void MUSHROOM;
+void MUSHROOM;

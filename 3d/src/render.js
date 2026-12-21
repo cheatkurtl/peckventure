@@ -100,7 +100,7 @@ const LookShader = {
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
   }`,
 };
-import { World, WX, WY, WZ, CS, NCX, NCY, NCZ } from './world.js';
+import { World, WY, CS, NCY } from './world.js';
 import { buildSection } from './mesher.js';
 import { SunInfo } from './models.js';
 import { buildAtlasData, TSZ, TEX_NAMES } from './textures.js';
@@ -122,19 +122,20 @@ out vec3 vWPos;
 void main() {
   vec3 p = position * (1.0 / 64.0);
   vec3 p0 = p;
+  vec3 w = (modelMatrix * vec4(p0, 1.0)).xyz; // Weltposition (Mesh liegt relativ zum Abschnitt)
   float fl = aS.y;
   float wind = mod(fl, 2.0);
   float leaf = step(3.5, fl);
   #ifdef WATER
-    p.y += (sin(uTime * 1.6 + p.x * 0.9 + p.z * 0.6) * 0.04 + sin(uTime * 2.3 - p.z * 1.3) * 0.025) * step(0.5, fract(p0.y)) * uWave;
+    p.y += (sin(uTime * 1.6 + w.x * 0.9 + w.z * 0.6) * 0.04 + sin(uTime * 2.3 - w.z * 1.3) * 0.025) * step(0.5, fract(p0.y)) * uWave;
   #endif
   if (wind > 0.5) {
-    float s = sin(uTime * 2.1 + p.x * 0.8 + p.z * 0.55) + sin(uTime * 3.3 + p.z * 1.1) * 0.4;
+    float s = sin(uTime * 2.1 + w.x * 0.8 + w.z * 0.55) + sin(uTime * 3.3 + w.z * 1.1) * 0.4;
     p.x += s * 0.07 * uv.y * uWave; p.z += s * 0.05 * uv.y * uWave;
   }
   if (leaf > 0.5) {
-    p.x += sin(uTime * 1.3 + p.y * 0.7 + p.z * 0.4) * 0.035 * uWave;
-    p.z += cos(uTime * 1.1 + p.x * 0.6) * 0.03 * uWave;
+    p.x += sin(uTime * 1.3 + w.y * 0.7 + w.z * 0.4) * 0.035 * uWave;
+    p.z += cos(uTime * 1.1 + w.x * 0.6) * 0.03 * uWave;
   }
   vUv = uv; vLayer = aL.x; vSky = aL.y * (1.0 / 255.0); vBlk = aL.z * (1.0 / 255.0); vAO = aL.w * (1.0 / 255.0); vShade = aS.x * (1.0 / 255.0); vFlags = fl;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -512,7 +513,8 @@ export const R = {
     const cells = [];
     const N = 64, CELL = 12;
     for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
-      const v = Math.sin(x * 0.37) * Math.cos(z * 0.29) + Math.sin((x + z) * 0.13) * 0.8 + Math.cos(x * 0.11 - z * 0.21) * 0.6;
+      const a = x / N * Math.PI * 2, b = z / N * Math.PI * 2; // nahtlos kachelbar
+      const v = Math.sin(a * 4) * Math.cos(b * 3) + Math.sin((a + b) * 1) * 0.8 + Math.cos(a * 1 - b * 2) * 0.6 + Math.sin(a * 7 + b * 5) * 0.35;
       if (v > 0.9) cells.push([x, z]);
     }
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
@@ -538,15 +540,16 @@ export const R = {
     g.setAttribute('aL', new THREE.BufferAttribute(d.aL, 4));
     g.setAttribute('aS', new THREE.BufferAttribute(d.aS, 2));
     g.setIndex(new THREE.BufferAttribute(d.idx, 1));
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x + CS / 2, y + CS / 2, z + CS / 2), CS * 0.9);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(CS / 2, CS / 2, CS / 2), CS * 0.9);
     const m = new THREE.Mesh(g, mat);
+    m.position.set(x, y, z); m.updateMatrix();
     m.matrixAutoUpdate = false;
     if (mat !== this.matWat) m.layers.enable(1);
     this.scene.add(m);
     return m;
   },
   buildKey(key) {
-    const cy = key % NCY, rest = (key - cy) / NCY, cx = rest % NCX, cz = (rest - cx) / NCX;
+    const [cx, cy, cz] = World.secOf(key);
     let s = this.sections.get(key);
     if (s) this.disposeSection(s); else { s = { meshes: [] }; this.sections.set(key, s); }
     const d = buildSection(cx, cy, cz);
@@ -561,12 +564,14 @@ export const R = {
     const t0 = performance.now();
     const budget = force ? 1e9 : this.buildBudget;
     const rc = Math.ceil(this.rd / CS) + 1;
+    // 0. Unendliche Welt: fehlende Chunks rund um den Spieler erzeugen
+    World.ensure(px, pz, rc + 1, Math.max(2, budget * 0.6));
     // 1. Geänderte Chunks in der Nähe sofort
     if (World.dirty.size) {
       for (const key of World.dirty) {
-        const cy = key % NCY, rest = (key - cy) / NCY, cx = rest % NCX, cz = (rest - cx) / NCX;
+        const [cx, , cz] = World.secOf(key);
         if (Math.abs(cx - pcx) > rc || Math.abs(cz - pcz) > rc) { World.dirty.delete(key); if (this.sections.has(key)) { this.disposeSection(this.sections.get(key)); this.sections.delete(key); } continue; }
-        if (!this.sections.has(key)) { World.dirty.delete(key); continue; }
+        if (!this.sections.has(key) || !World.ready(cx, cz)) { World.dirty.delete(key); continue; }
         this.buildKey(key); World.dirty.delete(key);
         if (performance.now() - t0 > budget * 1.5) break;
       }
@@ -574,23 +579,23 @@ export const R = {
     // 2. Neue Chunks nach Entfernung
     for (const [dx, dz] of this.spiral) {
       const cx = pcx + dx, cz = pcz + dz;
-      if (cx < 0 || cz < 0 || cx >= NCX || cz >= NCZ) continue;
+      if (!World.ready(cx, cz)) continue;
       let over = false;
       for (let cy = 0; cy < NCY; cy++) {
-        const key = (cz * NCX + cx) * NCY + cy;
+        const key = World.secKey(cx, cy, cz);
         if (!this.sections.has(key)) { this.buildKey(key); if (performance.now() - t0 > budget) { over = true; break; } }
       }
       if (over) break;
     }
     // 3. Weit entfernte entsorgen
     if ((this._gc = (this._gc || 0) + 1) % 60 === 0) {
-      for (const [key, s] of this.sections) if (Math.abs(s.cx - pcx) > rc + 1 || Math.abs(s.cz - pcz) > rc + 1) { this.disposeSection(s); this.sections.delete(key); }
+      for (const [key, s] of this.sections) if (Math.abs(s.cx - pcx) > rc + 1 || Math.abs(s.cz - pcz) > rc + 1 || !World.loaded(s.cx, s.cz)) { this.disposeSection(s); this.sections.delete(key); }
     }
   },
   pendingNear(px, pz) {
     const pcx = Math.floor(px / CS), pcz = Math.floor(pz / CS);
     let n = 0, tot = 0;
-    for (const [dx, dz, d2] of this.spiral) { if (d2 > 9) break; const cx = pcx + dx, cz = pcz + dz; if (cx < 0 || cz < 0 || cx >= NCX || cz >= NCZ) continue; tot++; if (!this.sections.has((cz * NCX + cx) * NCY)) n++; }
+    for (const [dx, dz, d2] of this.spiral) { if (d2 > 9) break; const cx = pcx + dx, cz = pcz + dz; tot++; if (!this.sections.has(World.secKey(cx, NCY - 1, cz))) n++; }
     return tot ? 1 - n / tot : 1;
   },
 
@@ -702,8 +707,8 @@ export const R = {
     const tt = this.uniforms.uTime.value, fl = 0.95 + Math.sin(tt * 9.1) * 0.02 + Math.sin(tt * 23.7) * 0.015 + Math.sin(tt * 4.3) * 0.015;
     this.uniforms.uTorch.value.setRGB(1.3 * fl, 0.82 * fl, 0.45 * fl);
     if (this.clouds) {
-      const off = (this.uniforms.uTime.value * 1.2) % 192 - 96;
-      this.clouds.position.set(WX / 2 + off, 132, WZ / 2);
+      const sp = this.cloudSpan, ox = (this.uniforms.uTime.value * 1.2) % sp;
+      this.clouds.position.set(Math.round((camPos.x - ox) / sp) * sp + ox, 132, Math.round(camPos.z / sp) * sp);
       this.clouds.material.color.copy(this.skyU.uHorizon.value).lerp(this.uniforms.uSkyCol.value, 0.5).multiplyScalar(0.92);
     }
     this.renderShadows(camPos);
@@ -711,4 +716,4 @@ export const R = {
     this.composer.render();
   },
 };
-void WX; void WY; void WZ;
+void WY;

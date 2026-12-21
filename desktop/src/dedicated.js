@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { lanIPs } = require('./mpserver.js');
 
-const PROTO = 1, MAX_PLAYERS = 12;
+const PROTO = 2, MAX_PLAYERS = 12;
 const WX = 384, WY = 96, WZ = 384, N = WX * WY * WZ;
 const DAY_SECONDS = 720;                       // wie im Spiel: ein Tag dauert 12 Minuten
 
@@ -36,18 +36,31 @@ function encodeWorld(b) {
 function run(dir, port, log = console.log) {
   const file = path.join(dir, 'world.json'), statusFile = path.join(dir, 'status.json'), keyFile = path.join(dir, 'admin.key');
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  let blocks = decodeWorld(data.world);
+  // Welt = Samen (+ alte Insel als Grundlage) + Änderungen je Chunk; die Grundlage bleibt unverändert
+  const base = typeof data.world === 'string' ? data.world : '';
   const name = String(data.name || 'Peckventure-Server').slice(0, 24);
   const meta = data.meta || {};
   let time = typeof data.time === 'number' ? data.time : 0.3, day = data.day || 1, rain = data.rain || 0;
   const players = data.players || {};
-  let dirty = false, encoded = data.world, encodedValid = true;
+  let dirty = false;
+  const edits = new Map();
+  for (const k in meta.edits || {}) { const a = meta.edits[k], m = new Map(); for (let i = 0; i + 1 < a.length; i += 2) m.set(a[i], a[i + 1]); edits.set(k, m); }
+  meta.inf = 2;
   const adminKey = crypto.randomBytes(16).toString('hex');
   fs.writeFileSync(keyFile, adminKey);
 
-  const worldString = () => { if (!encodedValid) { encoded = encodeWorld(blocks); encodedValid = true; } return encoded; };
+  let metaCache = null;
+  const metaNow = () => {
+    if (!metaCache) {
+      const o = {};
+      for (const [k, m] of edits) { const a = []; for (const [i, id] of m) a.push(i, id); o[k] = a; }
+      meta.edits = o; metaCache = meta;
+    }
+    return metaCache;
+  };
+  const worldString = () => base;
   function save() {
-    const out = { v: 1, name, world: worldString(), meta, time, day, rain, players, saved: Date.now() };
+    const out = { v: 2, name, world: worldString(), meta: metaNow(), time, day, rain, players, saved: Date.now() };
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(out));
     fs.renameSync(tmp, file);
@@ -73,7 +86,7 @@ function run(dir, port, log = console.log) {
         ws.name = String(m.name || 'Specht').slice(0, 16);
         clients.add(ws);
         sendTo(ws, { t: 'welcome', id: ws.id, host: false, dedicated: true, server: name });
-        sendTo(ws, { t: 'world', world: worldString(), meta, time, day, rain, player: players[ws.name.toLowerCase()] || null, server: name });
+        sendTo(ws, { t: 'world', world: worldString(), meta: metaNow(), time, day, rain, player: players[ws.name.toLowerCase()] || null, server: name });
         ws.ready = true;
         sendTo(ws, { t: 'roster', list: [...clients].filter(c => c !== ws && c.ready).map(c => ({ id: c.id, name: c.name })) });
         broadcast(ws, { t: 'join', id: ws.id, name: ws.name });
@@ -87,9 +100,13 @@ function run(dir, port, log = console.log) {
         const l = m.l;
         for (let i = 0; i + 3 < l.length; i += 4) {
           const x = l[i] | 0, y = l[i + 1] | 0, z = l[i + 2] | 0, id = l[i + 3] | 0;
-          if (x >= 0 && y >= 0 && z >= 0 && x < WX && y < WY && z < WZ && id >= 0 && id < 256) blocks[(z * WX + x) * WY + y] = id;
+          if (y >= 0 && y < WY && id >= 0 && id < 256 && Math.abs(x) < 3e7 && Math.abs(z) < 3e7) {
+            const k = (x >> 4) + ',' + (z >> 4);
+            let em = edits.get(k); if (!em) { em = new Map(); edits.set(k, em); }
+            em.set(((z & 15) * 16 + (x & 15)) * WY + y, id);
+          }
         }
-        encodedValid = false; dirty = true;
+        metaCache = null; dirty = true;
       }
       if (m.t === 'chest' && typeof m.k === 'string' && m.k.length < 40) {
         meta.chests = meta.chests || {};

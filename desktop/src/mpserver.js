@@ -7,7 +7,7 @@ const { WebSocketServer } = require('ws');
 const os = require('os');
 
 const MAX_PLAYERS = 8;
-const PROTO = 1;
+const PROTO = 2;
 let wss = null, port = 0;
 
 function lanIPs() {

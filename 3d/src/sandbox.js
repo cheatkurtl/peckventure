@@ -4,7 +4,7 @@
 // ============================================================
 /* global cv, ctx, VW, VH, text, textW, IT, T, BEAKS, opts, clamp */
 import * as THREE from 'three';
-import { World, WX, WZ, WY, SEA, BIOMES, CS } from './world.js';
+import { World, WY, SEA, BIOMES, CS } from './world.js';
 import { R } from './render.js';
 import { G, addItem, toast } from './state.js';
 import { cam } from './player.js';
@@ -104,7 +104,7 @@ export const Debug = {
       'Chunk: ' + Math.floor(bx / CS) + ' ' + Math.floor(by / CS) + ' ' + Math.floor(bz / CS) + ' (in Chunk ' + (((bx % CS) + CS) % CS) + ' ' + (((by % CS) + CS) % CS) + ' ' + (((bz % CS) + CS) % CS) + ')',
       'Blickrichtung: ' + facing() + ' (' + fmt(((-cam.yaw * 180 / Math.PI) % 360 + 540) % 360 - 180, 1) + ' / ' + fmt(cam.pitch * 180 / Math.PI, 1) + ')',
       'Biom: ' + ((BIOMES[World.biomeAt(P.x, P.z)] || {}).n || '?'),
-      'Oberfläche ' + World.surfaceY(P.x, P.z) + ' · Meeresspiegel ' + SEA + ' · Welt ' + WX + 'x' + WY + 'x' + WZ,
+      'Oberfläche ' + World.surfaceY(P.x, P.z) + ' · Meeresspiegel ' + SEA + ' · Welt unendlich · Chunk ' + (Math.floor(P.x) >> 4) + ',' + (Math.floor(P.z) >> 4),
       'Tag ' + G.day + ', ' + clock(G.time) + ' Uhr (Zeit ' + toTicks(G.time) + ')',
       'Wetter: ' + (main.weather().target > 0.75 ? 'Gewitter' : main.weather().target > 0 ? 'Regen' : 'klar'),
       'Modus: ' + (G.mode === 'creative' ? 'Kreativ' : 'Überleben') + (P.fly ? ' · fliegt' : '') + (P.sprint ? ' · sprintet' : '') + (P.cling ? ' · klettert' : P.gliding ? ' · gleitet' : P.swim ? ' · schwimmt' : P.onGround ? ' · am Boden' : ' · in der Luft'),
@@ -234,7 +234,7 @@ export const Commands = {
         if ((parts[0] || '').toLowerCase() === 'spawn') { [P.x, P.y, P.z] = [P.spawn[0] + 0.5, P.spawn[1] + 0.05, P.spawn[2] + 0.5]; P.vx = P.vy = P.vz = 0; this.say('Zum Aufwachpunkt teleportiert.', '#9ee07a'); break; }
         const x = coord(parts[0], P.x), y = coord(parts[1], P.y), z = coord(parts[2], P.z);
         if ([x, y, z].some(isNaN)) { this.say('Benutzung: /tp x y z (z. B. /tp ~ ~10 ~)', '#ff8a7a'); break; }
-        P.x = clamp(x, 0.5, WX - 0.5); P.y = clamp(y, 1, WY + 40); P.z = clamp(z, 0.5, WZ - 0.5); P.vx = P.vy = P.vz = 0; P.cling = null;
+        P.x = x; P.y = clamp(y, 1, WY + 40); P.z = z; P.vx = P.vy = P.vz = 0; P.cling = null;
         this.say('Teleportiert nach ' + fmt(P.x, 1) + ' ' + fmt(P.y, 1) + ' ' + fmt(P.z, 1), '#9ee07a');
         break;
       }
@@ -314,4 +314,3 @@ export function allItems() {
   if (!_all) _all = Object.keys(IT).sort((a, b) => ((IT[a].tile != null ? 0 : 1) - (IT[b].tile != null ? 0 : 1)));
   return _all;
 }
-void WZ;

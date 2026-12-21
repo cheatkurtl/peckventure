@@ -80,6 +80,10 @@ Im Kreativmodus bist du unverwundbar, kannst fliegen, baust Blöcke sofort ab, B
 
 Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Auf einem Dauerserver steuert der Server Zeit, Wetter und Gegner.
 
+## Unendliche Welt (3D)
+
+Seit 2.8 hat die Welt keinen Rand mehr: Wälder, Berge, Moore und Seen entstehen beim Erkunden immer weiter – in jede Richtung, aus dem Samen der Welt. Die Karte (`M`) deckt sich auf, wo du schon warst. Gespeichert werden nur deine Änderungen, deshalb bleiben Spielstände klein. Alte Welten (die Insel bis 2.7) bleiben erhalten; jenseits des alten Meeres wächst neues Land an.
+
 ## Grafik (3D)
 
 Seit 2.7 sieht Peckventure standardmäßig realistisch aus:
@@ -160,7 +164,7 @@ PC und Handy spielen zusammen, im selben Netzwerk (LAN/WLAN):
 2. **Beitreten:** Hauptmenü → **Mehrspieler**. Offene Welten und Server im WLAN werden automatisch gesucht und angezeigt – antippen genügt. Alternativ die IP von Hand eingeben.
 3. **Chat:** `T` oder `Enter`.
 
-Geteilt werden die Welt mit allen Blockänderungen (auch gefällte Bäume), Positionen und Ausrüstung der Spechte, Tageszeit und Wetter. Gegner und Bosse laufen bei jedem Spieler für sich.
+Geteilt werden die Welt mit allen Blockänderungen (auch gefällte Bäume), Positionen und Ausrüstung der Spechte, Tageszeit und Wetter. Gegner greifen den nächsten Specht an und sind für alle dieselben; Lebensbalken stehen über den Namen. Bosse laufen bei jedem Spieler für sich. Alle Spieler brauchen dieselbe Version (ab 2.8 neues Mehrspieler-Protokoll).
 
 ### Eigener Server (läuft dauerhaft)
 
@@ -230,7 +234,7 @@ Gamepads werden ebenfalls unterstützt.
 - 14 Aufgaben als roter Faden, 18 Erfolge
 - Händler Kuno, Schlafhöhlen zum Verschlafen der Nacht
 - Prozedurale Musik und Soundeffekte (WebAudio)
-- 3D: Voxel-Welt 384×384×96 mit Himmels- und Fackellicht, weichen Schatten (Ambient Occlusion), Wind in Laub und Gras, Wasser, Wolken, Leuchteffekt (Bloom)
+- 3D: unendliche Voxel-Welt (96 Blöcke hoch) mit Himmels- und Fackellicht, weichen Schatten (Ambient Occlusion), Wind in Laub und Gras, Wasser, Wolken, Leuchteffekt (Bloom)
 
 ## Selbst bauen
 

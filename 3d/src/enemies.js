@@ -3,7 +3,7 @@
 // ============================================================
 /* global Snd, IT, T, pick, irnd, rnd, clamp, BEAKS, AIR */
 import * as THREE from 'three';
-import { World, WX, WZ, SEA } from './world.js';
+import { World, SEA } from './world.js';
 import { SOLID } from './blocks.js';
 import { moveEntity, freeAt } from './physics.js';
 import { G, addItem, canAdd, toast, floatText, Parts, stat, shake } from './state.js';
@@ -211,7 +211,7 @@ function animalTick(P, night) {
   if (G.enemies.filter(e => e.passive && Math.hypot(e.x - P.x, e.z - P.z) < 48).length >= 7 || Math.random() < 0.5) return;
   const a = Math.random() * Math.PI * 2, r = rnd(16, 32);
   const x = Math.floor(P.x + Math.cos(a) * r), z = Math.floor(P.z + Math.sin(a) * r);
-  if (x < 2 || z < 2 || x >= WX - 2 || z >= WZ - 2) return;
+  if (!World.loadedAt(x, z)) return;
   const y = World.topSolid(x, z) + 1;
   if (y <= SEA || World.get(x, y - 1, z) === 28) return;
   const b = World.biomeAt(x, z);
@@ -233,7 +233,7 @@ export function spawnTick(P, night) {
   if (G.playTime < 60 * 20) return;
   const a = Math.random() * Math.PI * 2, r = rnd(18, 34);
   const x = Math.floor(P.x + Math.cos(a) * r), z = Math.floor(P.z + Math.sin(a) * r);
-  if (x < 2 || z < 2 || x >= WX - 2 || z >= WZ - 2) return;
+  if (!World.loadedAt(x, z)) return;
   let type, y;
   if (depth < 10) {
     y = World.topSolid(x, z) + 1;
