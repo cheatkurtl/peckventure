@@ -84,7 +84,8 @@ Im Mehrspieler darf nur der Gastgeber Befehle benutzen, die etwas verändern. Au
 
 Seit 2.7 sieht Peckventure standardmäßig realistisch aus:
 - **HD-Texturen** (128 px) mit Feinstruktur, Relief (Normal-Maps) und Glanz – alles wird beim Start berechnet, ohne Bilddateien
-- **Sonnenlicht** mit weichen Schatten, Glanzlichtern und Mondlicht in der Nacht
+- **Sonnenlicht** mit weichen Schatten (auch von Tieren und Figuren), Glanzlichtern und Mondlicht in der Nacht
+- **Lichtstrahlen**, wenn du zur Sonne schaust und sie durch Bäume scheint
 - **Wasser** mit Wellen, Himmelsspiegelung und Sonnenglitzern
 - **Himmel** mit weichen Wolken, Dunst und Lichthof um die Sonne
 - Natürliche Böden werden je Block gedreht, damit kein Kachelmuster entsteht

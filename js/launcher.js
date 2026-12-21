@@ -9,6 +9,7 @@ const Launcher = {
   news: [
     ['Version 2.7 - Realistische Grafik', '#ffd76a'],
     ['HD-Texturen mit Relief, Sonnenschatten, Wolken', '#f3e3c3'],
+    ['2.7.1: Schatten von Tieren, Lichtstrahlen', '#f3e3c3'],
     ['Spiegelndes Wasser · Tiere im Mehrspieler, Tierlaute', '#f3e3c3'],
     ['2.6: Tiere, Hunger, Kochen · 2.5: Truhen', '#f3e3c3'],
     ['2.3: Kreativmodus, Befehle, F1/F2/F3/F5', '#f3e3c3'],
