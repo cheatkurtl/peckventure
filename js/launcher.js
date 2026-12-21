@@ -9,6 +9,7 @@ const Launcher = {
   news: [
     ['Version 2.8 - Unendliche Welt', '#ffd76a'],
     ['Die Welt wächst endlos weiter, wohin du fliegst', '#f3e3c3'],
+    ['2.8.1: Handy kann wieder Welten öffnen', '#f3e3c3'],
     ['Karte deckt sich beim Erkunden auf · kleine Spielstände', '#f3e3c3'],
     ['Mehrspieler: gemeinsame Gegner, Lebensbalken, weiche Bewegung', '#f3e3c3'],
     ['2.7: HD-Grafik, Sonnenschatten, Lichtstrahlen', '#f3e3c3'],
