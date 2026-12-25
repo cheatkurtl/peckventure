@@ -101,10 +101,11 @@ const LookShader = {
   }`,
 };
 import { World, WY, CS, NCY } from './world.js';
-import { buildSection } from './mesher.js';
+import { buildSection, MeshOpt } from './mesher.js';
 import { SunInfo } from './models.js';
 import { buildAtlasData, TSZ, TEX_NAMES } from './textures.js';
 import { buildHD } from './hdtex.js';
+import { Photos } from './photopack.js';
 
 export { THREE };
 
@@ -113,6 +114,8 @@ in vec4 aL;
 in vec2 aS;
 uniform float uTime;
 uniform float uWave;
+uniform float uMap[NTEX];
+flat out float vMap;
 out vec2 vUv;
 flat out float vLayer;
 out float vSky; out float vBlk; out float vAO; out float vShade;
@@ -125,7 +128,7 @@ void main() {
   vec3 w = (modelMatrix * vec4(p0, 1.0)).xyz; // Weltposition (Mesh liegt relativ zum Abschnitt)
   float fl = aS.y;
   float wind = mod(fl, 2.0);
-  float leaf = step(3.5, fl);
+  float leaf = step(3.5, mod(fl, 8.0));
   #ifdef WATER
     p.y += (sin(uTime * 1.6 + w.x * 0.9 + w.z * 0.6) * 0.04 + sin(uTime * 2.3 - w.z * 1.3) * 0.025) * step(0.5, fract(p0.y)) * uWave;
   #endif
@@ -137,7 +140,10 @@ void main() {
     p.x += sin(uTime * 1.3 + w.y * 0.7 + w.z * 0.4) * 0.035 * uWave;
     p.z += cos(uTime * 1.1 + w.x * 0.6) * 0.03 * uWave;
   }
+  vMap = uMap[int(aL.x + 0.5)];
   vUv = uv; vLayer = aL.x; vSky = aL.y * (1.0 / 255.0); vBlk = aL.z * (1.0 / 255.0); vAO = aL.w * (1.0 / 255.0); vShade = aS.x * (1.0 / 255.0); vFlags = fl;
+  // kurze Halme: in der Ferne in den Boden schrumpfen
+  if (fl > 15.5) { float gd = length((modelViewMatrix * vec4(p0, 1.0)).xyz); p.y -= uv.y * 0.5 * smoothstep(22.0, 34.0, gd); if (gd > 36.0) p = vec3(0.0, -999.0, 0.0); }
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vDist = length(mv.xyz);
   vWPos = (modelMatrix * vec4(p, 1.0)).xyz;
@@ -146,8 +152,10 @@ void main() {
 
 const DEPTH_VS = /* glsl */`
 in vec4 aL;
+in vec2 aS;
 out vec2 vUv; out float vLayer;
-void main() { vUv = uv; vLayer = aL.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position * (1.0 / 64.0), 1.0); }`;
+// Blattbüschel und kurze Halme werfen keinen eigenen Schatten (spart viel)
+void main() { vUv = uv; vLayer = aL.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position * (1.0 / 64.0), 1.0); if (aS.y > 7.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
 const DEPTH_FS = /* glsl */`
 precision highp sampler2DArray;
 uniform sampler2DArray uTex;
@@ -175,24 +183,49 @@ in vec2 vUv;
 flat in float vLayer;
 in float vSky; in float vBlk; in float vAO; in float vShade;
 flat in float vFlags;
+flat in float vMap;
 in float vDist;
 in vec3 vWPos;
 float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main() {
-  vec4 t = texture(uTex, vec3(vUv, vLayer));
+  // Foto-Texturen laufen über Blockgrenzen hinweg (2 Blöcke je Kachel), sonst eine Kachel je Block
+  vec3 Ng = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+  if (dot(Ng, cameraPosition - vWPos) < 0.0) Ng = -Ng;
+  vec2 tuv = clamp(vUv, HTX, 1.0 - HTX);
+  if (vMap > 0.5) {
+    vec3 an = abs(Ng);
+    vec2 w = an.y > 0.5 ? vec2(vWPos.x, -vWPos.z) : an.x > 0.5 ? vec2(Ng.x > 0.0 ? -vWPos.z : vWPos.z, vWPos.y) : vec2(Ng.z > 0.0 ? vWPos.x : -vWPos.x, vWPos.y);
+    tuv = vMap < 1.5 ? w * 0.5 : vec2(w.x * 0.5, tuv.y);
+  }
+  vec4 t = texture(uTex, vec3(tuv, vLayer));
   #ifdef WATER
     vec2 wuv = vWPos.xz * 0.5 + vec2(uTime * 0.05, uTime * 0.03);
     vec4 t2 = texture(uTex, vec3(fract(wuv), vLayer));
     t.rgb = mix(t.rgb, t2.rgb, 0.5);
   #else
-    if (t.a < 0.5) discard;
+    #ifdef CUT
+      // kleine Bildstufen verlieren Deckung: Laub und Gras in der Ferne ausgleichen
+      if (vFlags > 7.5 && vFlags < 15.5 && t.a < 0.7 + 0.36 * max(smoothstep(0.5, 1.05, length(vUv - 0.5) * 2.0), smoothstep(3.2, 1.6, vDist))) discard;
+      vec2 td = fwidth(vUv) * TXS;
+      t.a *= 1.0 + 0.22 * max(0.0, log2(max(td.x, td.y)));
+      if (t.a < 0.5) discard;
+    #endif
+    // feine Nahstruktur: dieselbe Oberfläche noch einmal kleiner darübergelegt
+    if (vMap > 0.5 && vDist < 7.0) {
+      vec3 dt = texture(uTex, vec3(tuv * 3.7 + 0.19, vLayer)).rgb;
+      float dl = dot(dt, vec3(0.333)) / max(dot(textureLod(uTex, vec3(0.5, 0.5, vLayer), 7.0).rgb, vec3(0.333)), 0.01);
+      if (vMap < 1.5) t.rgb *= mix(1.0, clamp(dl, 0.45, 1.7), 0.42 * smoothstep(7.0, 2.5, vDist));
+    }
+    if (vMap > 0.5 && vMap < 1.5 && vDist > 9.0) {
+      // zweite, größere Lage gegen sichtbare Wiederholung in der Ferne
+      vec3 far = texture(uTex, vec3(tuv.yx * 0.23 + 0.37, vLayer)).rgb;
+      t.rgb = mix(t.rgb, sqrt(t.rgb * far + 1e-5), 0.75 * smoothstep(9.0, 34.0, vDist));
+    }
   #endif
   vec3 albedo = t.rgb;
   #ifdef HD
     vec3 V = normalize(cameraPosition - vWPos);
-    vec3 Ng = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
-    if (dot(Ng, V) < 0.0) Ng = -Ng;
     vec3 N = Ng; float spec = 0.0;
     #ifdef WATER
       // Wellen: zwei wandernde Rauschfelder als Normale
@@ -203,13 +236,13 @@ void main() {
       if (Ng.y > 0.5) N = normalize(vec3(-(hx - h0) / e * 0.22, 1.0, -(hz - h0) / e * 0.22));
       spec = 1.0;
     #else
-      vec3 dp1 = dFdx(vWPos), dp2 = dFdy(vWPos); vec2 du1 = dFdx(vUv), du2 = dFdy(vUv);
+      vec3 dp1 = dFdx(vWPos), dp2 = dFdy(vWPos); vec2 du1 = dFdx(tuv), du2 = dFdy(tuv);
       // Feine Oberfläche nur in der Nähe, in der Ferne sieht man sie nicht
       if (vDist < 42.0) {
       vec3 p2 = cross(dp2, Ng), p1 = cross(Ng, dp1);
       vec3 T = p2 * du1.x + p1 * du2.x, Bt = p2 * du1.y + p1 * du2.y;
       float im = inversesqrt(max(max(dot(T, T), dot(Bt, Bt)), 1e-12));
-      vec4 nm = textureGrad(uNrm, vec3(vUv, vLayer), du1, du2);
+      vec4 nm = textureGrad(uNrm, vec3(tuv, vLayer), du1, du2);
       vec3 tn = nm.xyz * 2.0 - 1.0;
       N = normalize(mix(T * im * tn.x + Bt * im * tn.y + Ng * tn.z, Ng, smoothstep(30.0, 42.0, vDist)));
       spec = nm.a;
@@ -381,7 +414,7 @@ export const R = {
     this.camera = new THREE.PerspectiveCamera(opts.fov3 || 72, innerWidth / innerHeight, 0.05, 900);
     this.hd = this.hdLevel();
     this.uniforms = {
-      uTex: { value: null }, uNrm: { value: null },
+      uMap: { value: new Float32Array(TEX_NAMES.length) }, uTex: { value: null }, uNrm: { value: null },
       uLDir: { value: new THREE.Vector3(0, 1, 0) }, uLCol: { value: new THREE.Color(1, 1, 1) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uDay: { value: 1 }, uTime: { value: 0 }, uSkyCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.1, 0.1, 0.12) },
       uTorch: { value: new THREE.Color(1.3, 0.82, 0.45) }, uFogCol: { value: new THREE.Color(0.6, 0.75, 0.9) }, uFogFar: { value: 100 },
       uUnder: { value: 0 }, uFlash: { value: 0 }, uDbg: { value: 0 }, uWave: { value: 1 },
@@ -401,7 +434,7 @@ export const R = {
     this.shadowFrame = 0;
     const mk = (defs, o) => new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: TERRAIN_VS, fragmentShader: TERRAIN_FS, uniforms: this.uniforms, defines: Object.assign(this.hdDefs(), defs) }, o));
     this.matOp = mk({}, {});
-    this.matCut = mk({}, { side: THREE.DoubleSide });
+    this.matCut = mk({ CUT: 1 }, { side: THREE.DoubleSide });
     this.matWat = mk({ WATER: 1 }, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
     // Himmel
     this.skyU = { uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) }, uNight: { value: 0 }, uTime: { value: 0 }, uWet: { value: 0 } };
@@ -433,19 +466,24 @@ export const R = {
   },
   // HD-Stufe: 0 = klassische Pixel-Texturen, 1 = HD 64, 2 = HD 128
   hdLevel() { return opts.hd3 === undefined ? 2 : opts.hd3; },
-  hdDefs() { return this.hd > 0 ? { HD: 1, SMSZ: (this.smSize || 1024).toFixed(1) } : {}; },
+  hdDefs() { const d = { NTEX: TEX_NAMES.length, TXS: '256.0', HTX: this.hd >= 2 ? '0.004' : '0.008' }; if (this.hd > 0) { d.HD = 1; d.SMSZ = (this.smSize || 1024).toFixed(1); } return d; },
   hdBuildMs: 0,
   // Textur-Array (und bei HD die Normal-Map) neu aufbauen - nach Texturpaket- oder Qualitätswechsel
   setAtlas() {
     const t0 = performance.now();
     const { data, count } = buildAtlasData();
     let S = TSZ, alb = data, nrm = null;
-    if (this.hd > 0) { S = this.hd >= 2 ? 128 : 64; const r = buildHD(data, TEX_NAMES, TSZ, S); alb = r.albedo; nrm = r.normal; }
+    const photo = this.photo = Photos.on && Photos.ready;
+    if (MeshOpt.cards !== (photo && this.hd > 0) || MeshOpt.grass !== (photo && this.hd >= 2)) { MeshOpt.cards = photo && this.hd > 0; MeshOpt.grass = photo && this.hd >= 2; this.clearSections(); }
+    this.uniforms.uMap.value = photo ? Photos.mode : new Float32Array(count);
+    if (photo) { S = this.hd >= 2 ? 256 : this.hd ? 128 : 64; const r = Photos.get(S); alb = r.albedo; if (this.hd > 0) nrm = r.normal; }
+    else if (this.hd > 0) { S = this.hd >= 2 ? 128 : 64; const r = buildHD(data, TEX_NAMES, TSZ, S); alb = r.albedo; nrm = r.normal; }
     const mkTex = (d, srgb) => {
       const t = new THREE.DataArrayTexture(d, S, S, count);
       t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
-      t.magFilter = this.hd > 0 ? THREE.LinearFilter : THREE.NearestFilter;
-      t.minFilter = this.hd > 0 ? THREE.LinearMipmapLinearFilter : THREE.NearestMipmapLinearFilter;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.magFilter = this.hd > 0 || photo ? THREE.LinearFilter : THREE.NearestFilter;
+      t.minFilter = this.hd > 0 || photo ? THREE.LinearMipmapLinearFilter : THREE.NearestMipmapLinearFilter;
       t.generateMipmaps = true; t.anisotropy = this.hd > 0 ? 8 : 4;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
       return t;
@@ -471,7 +509,7 @@ export const R = {
       this.uniforms.uShadowMap.value = this.shadowRT.depthTexture;
     }
     this.setAtlas();
-    for (const [m, d] of [[this.matOp, {}], [this.matCut, {}], [this.matWat, { WATER: 1 }]]) { m.defines = Object.assign(this.hdDefs(), d); m.needsUpdate = true; }
+    for (const [m, d] of [[this.matOp, {}], [this.matCut, { CUT: 1 }], [this.matWat, { WATER: 1 }]]) { m.defines = Object.assign(this.hdDefs(), d); m.needsUpdate = true; }
     this.sky.material.defines = this.hdDefs(); this.sky.material.needsUpdate = true;
     if (this.clouds) this.clouds.visible = level === 0;
   },

@@ -7,6 +7,7 @@
 import { TSZ, TEX_NAMES, TEX_BASE, setTexData, buildAtlasData } from './textures.js';
 import { clearBlockIcons } from './icons.js';
 import { R } from './render.js';
+import { Photos } from './photopack.js';
 
 const S = TSZ, N = S * S;
 const clamp255 = v => v < 0 ? 0 : v > 255 ? 255 : v;
@@ -105,7 +106,8 @@ const GAMEBOY = ['#0f380f', '#306230', '#8bac0f', '#9bbc0f'];
 // ---------- Die Pakete ----------
 // f(name, d) → d  (d ist eine Kopie der Grundtextur)
 export const TEX_PACKS = [
-  { id: 'standard', n: 'Standard', d: 'Die Peckventure-Texturen, 32 Pixel', f: (n, d) => d },
+  { id: 'standard', n: 'Standard', d: 'Echte Fotos: Rinde, Laub, Fels und Erde', f: (n, d) => Photos.lowTex[n] || d },
+  { id: 'gemalt', n: 'Gemalt', d: 'Der frühere Look, 32 Pixel', f: (n, d) => d },
   { id: 'klassisch', n: 'Klassisch 16', d: 'Halbe Auflösung, kräftige Pixel', f: (n, d) => pixelate(d, 2) },
   { id: 'retro8', n: 'Retro 8', d: 'Grobe 8x8-Pixel wie früher', f: (n, d) => posterize(pixelate(d, 4), 10) },
   { id: 'mini4', n: 'Mini 4', d: 'Nur noch Farbflächen, 4x4', f: (n, d) => pixelate(d, 8) },
@@ -195,9 +197,10 @@ export const TexPacks = {
       const base = TEX_BASE[name];
       let d;
       if (p.custom) d = p.custom.tex[name] ? p.custom.tex[name].slice() : base.slice();
-      else d = p.id === 'standard' ? base.slice() : p.f(name, base.slice());
+      else d = p.f(name, base.slice()).slice();
       setTexData(name, d);
     }
+    Photos.on = p.id === 'standard';
     if (R.atlas) R.setAtlas();
     clearBlockIcons();
     this.previews = {};
@@ -211,7 +214,7 @@ export const TexPacks = {
     const [c, g] = mkCanvas(S * 4, S), img = g.createImageData(S * 4, S);
     names.forEach((name, i) => {
       const base = TEX_BASE[name];
-      const d = p.custom ? (p.custom.tex[name] || base) : p.id === 'standard' ? base : p.f(name, base.slice());
+      const d = p.custom ? (p.custom.tex[name] || base) : p.f(name, base.slice());
       for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
         const k = (y * S + x) * 4, q = (y * S * 4 + i * S + x) * 4, a = d[k + 3];
         img.data[q] = d[k] * a + 40 * (1 - a); img.data[q + 1] = d[k + 1] * a + 28 * (1 - a); img.data[q + 2] = d[k + 2] * a + 20 * (1 - a); img.data[q + 3] = 255;

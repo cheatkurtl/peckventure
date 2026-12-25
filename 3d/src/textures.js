@@ -1,7 +1,7 @@
 // ============================================================
 //  PECKVENTURE 3D – prozedurale Block-Texturen (32x32)
 //  Kachelbares Rauschen, Zellen (Steine, Kiesel), Maserung und Rinde
-//  werden direkt im Spiel erzeugt - keine fremden Bilddateien.
+//  werden direkt im Spiel erzeugt (Paket "Gemalt" und Grundlage der anderen Pakete).
 // ============================================================
 /* global mulberry32, hex2rgb */
 

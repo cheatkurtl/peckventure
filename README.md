@@ -103,15 +103,25 @@ Seit 2.8 hat die Welt keinen Rand mehr: Wälder, Berge, Moore und Seen entstehen
 
 ## Grafik (3D)
 
-Seit 2.7 sieht Peckventure standardmäßig realistisch aus:
-- **HD-Texturen** (128 px) mit Feinstruktur, Relief (Normal-Maps) und Glanz – alles wird beim Start berechnet, ohne Bilddateien
+Seit 3.1 sieht Peckventure standardmäßig aus wie aus echten Fotos gebaut:
+- **Foto-Texturen** (256 px) für Rinde, Erde, Gras, Fels, Sand, Schnee, Holz, Ziegel und Laub, mit Relief (Normal-Maps) und Glanz aus denselben Aufnahmen. Sie laufen über Blockgrenzen hinweg, damit kein Kachelmuster entsteht
+- **Buschige Baumkronen** mit abstehenden Blättern und **kurzes Gras** auf Wiesen
+- Der frühere Look bleibt als Texturpaket *Gemalt* wählbar
 - **Sonnenlicht** mit weichen Schatten (auch von Tieren und Figuren), Glanzlichtern und Mondlicht in der Nacht
 - **Lichtstrahlen**, wenn du zur Sonne schaust und sie durch Bäume scheint
 - **Wasser** mit Wellen, Himmelsspiegelung und Sonnenglitzern
 - **Himmel** mit weichen Wolken, Dunst und Lichthof um die Sonne
 - Natürliche Böden werden je Block gedreht, damit kein Kachelmuster entsteht
 
-Unter *Optionen → Grafikstufe* gibt es *Niedrig* (Pixel-Texturen, schnell), *Mittel* (HD 64), *Hoch* und *Ultra*. *Texturen* lässt sich auch einzeln umstellen. Auf dem Handy startet das Spiel mit HD 64 ohne Schatten.
+Unter *Optionen → Grafikstufe* gibt es *Niedrig* (kleine Texturen, schnell), *Mittel* (halbe Auflösung), *Hoch* und *Ultra*. *Texturen* lässt sich auch einzeln umstellen. Auf dem Handy startet das Spiel mit halber Auflösung ohne Schatten.
+
+### Quellen der Foto-Texturen
+
+Alle Fotos stehen unter [CC0](https://creativecommons.org/publicdomain/zero/1.0/) (frei nutzbar). Danke an die Fotografen!
+- [Poly Haven](https://polyhaven.com/textures): leafy_grass, brown_mud_dry, brown_mud_02, forest_leaves_02, bark_willow_02, pine_bark, sakura_bark, bark_brown_02, weathered_brown_planks, rock_boulder_dry, rock_face_03, mossy_rock, ganges_river_pebbles, sand_01, snow_02, medieval_red_brick, stone_brick_wall_001, mossy_cobblestone, sandstone_blocks_05
+- [ambientCG](https://ambientcg.com): LeafSet014, LeafSet016, LeafSet019, LeafSet022, LeafSet027, Foliage001, Foliage006
+
+Daraus baut `3d/tools/photos.sh` die fertigen Kacheln in `3d/assets/`. Blumen, Pilze, Truhen, Erze und Ähnliches werden dort passend dazu berechnet.
 
 ## Tiere, Hunger und Kochen (3D)
 
@@ -162,7 +172,7 @@ An der Werkbank (Tab) gibt es Baublöcke:
 
 Im Hauptmenü und im Pausenmenü unter **Texturen & Shader**. Ein Klick wendet ein Paket sofort an, auch mitten im Spiel.
 
-- **25 Texturpakete:** Standard, Klassisch 16, Retro 8, Mini 4, Glatt, Comic, Pastell, Lebendig, Dunkelwald, Herbstzauber, Winterwelt, Wüstensand, Kirschblüte, Fremder Planet, Neon, Schwarz-Weiß, Sepia, Taschenkonsole, 8-Bit-Palette, Aquarell, Mosaik, Bauplan, Rau, Goldschmied, Mitternacht.
+- **26 Texturpakete:** Standard (Fotos), Gemalt, Klassisch 16, Retro 8, Mini 4, Glatt, Comic, Pastell, Lebendig, Dunkelwald, Herbstzauber, Winterwelt, Wüstensand, Kirschblüte, Fremder Planet, Neon, Schwarz-Weiß, Sepia, Taschenkonsole, 8-Bit-Palette, Aquarell, Mosaik, Bauplan, Rau, Goldschmied, Mitternacht.
 - **25 Shader:** Standard, Schlicht (am schnellsten), Ultra (mit Schatten), Lebendig, Kino, Goldene Stunde, Mondlicht, Schwarz-Weiß, Film noir, Sepia-Foto, Alter Film, Videokassette, Retro-Pixel, Comic, Traumwelt, Neonnacht, Nebelwald, Hochkontrast, Pastell, Ölgemälde, Wärmebild, Nachtsichtgerät, Tiefsee, Sturm, Gestochen scharf. Die Punkte neben dem Namen zeigen, wie viel Leistung ein Shader braucht.
 
 ### Eigene Texturpakete
@@ -171,7 +181,7 @@ Im Hauptmenü und im Pausenmenü unter **Texturen & Shader**. Ein Klick wendet e
 2. Das Bild in einem Malprogramm bemalen. Es darf auch größer sein (z. B. 64 statt 32 Pixel pro Textur), solange das Raster aus 8 Spalten bleibt.
 3. Mit *Eigenes laden* einlesen. Der Dateiname wird zum Namen des Pakets.
 
-Alternativ lassen sich einzelne PNG-Dateien laden, die wie die Textur heißen (z. B. `grass_top.png`, `stone.png`). Fehlende Texturen bleiben wie im Standard. Eigene Pakete bleiben gespeichert und lassen sich mit dem x wieder löschen.
+Alternativ lassen sich einzelne PNG-Dateien laden, die wie die Textur heißen (z. B. `grass_top.png`, `stone.png`). Fehlende Texturen bleiben wie im Paket *Gemalt*. Eigene Pakete bleiben gespeichert und lassen sich mit dem x wieder löschen.
 
 ## Mehrspieler (3D)
 

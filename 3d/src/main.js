@@ -15,6 +15,7 @@ import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, p
 import { trySummon, BOSS_INFO } from './bosses.js';
 import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
 import { Menu3D, refreshMenuTextures } from './menu.js';
+import { Photos } from './photopack.js';
 import { TexPacks, makeTemplate, sheetToTextures, imageToTexture } from './texpacks.js';
 import { SHADER_PACKS, ShaderPacks } from './shaderpacks.js';
 import { AnimalSync } from './animalsync.js';
@@ -52,7 +53,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -378,6 +379,7 @@ export const Main = {
     // 2.7: realistische HD-Grafik als Standard (Handy: HD 64 ohne Schatten)
     if (opts.gfxV !== 27) { opts.gfxV = 27; Object.assign(opts, IS_MOBILE ? { hd3: 1 } : { hd3: 2, shadows3: true }); saveOpts(); }
     resize();
+    await Photos.init();
     R.init(document.getElementById('gl'));
     G.scene = R.scene;
     Parts.init(R.scene);
@@ -386,6 +388,7 @@ export const Main = {
     if (IS_MOBILE && !opts.mobileInit) { Object.assign(opts, { mobileInit: 1, rd3: 64, res3: 0.75, bloom3: false, shadows3: false }); saveOpts(); R.applyOpts(); }
     if (IS_MOBILE) { this.noLock = true; UI.touch = true; }
     TextIn.val.name = opts.mpName || ('Specht' + (100 + Math.floor(Math.random() * 900))); TextIn.val.addr = opts.mpAddr || '';
+    TexPacks.apply('standard');
     Menu3D.build();
     const bg = this.makeMenuBg(); Menu3D.scene.background = bg;
     this.menuPass();

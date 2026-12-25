@@ -3,12 +3,18 @@
 // ============================================================
 import * as THREE from 'three';
 import { texCanvas } from './textures.js';
+import { Photos } from './photopack.js';
 import { buildWoodpecker } from './models.js';
 
 const menuTex = [];
-function tex(name) { const t = new THREE.CanvasTexture(texCanvas(name)); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; menuTex.push([t, name]); return t; }
+function paint(t, name) {
+  const ph = Photos.on && Photos.ready;
+  t.dispose(); t.image = ph ? Photos.canvas(name) : texCanvas(name);
+  t.magFilter = ph ? THREE.LinearFilter : THREE.NearestFilter; t.minFilter = ph ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter; t.generateMipmaps = ph; t.anisotropy = ph ? 8 : 1; t.needsUpdate = true;
+}
+function tex(name) { const t = new THREE.CanvasTexture(texCanvas(name)); paint(t, name); t.colorSpace = THREE.SRGBColorSpace; menuTex.push([t, name]); return t; }
 // Texturpaket gewechselt: Menü-Szene neu bemalen
-export function refreshMenuTextures() { for (const [t, name] of menuTex) { t.image = texCanvas(name); t.needsUpdate = true; } }
+export function refreshMenuTextures() { for (const [t, name] of menuTex) paint(t, name); }
 
 export const Menu3D = {
   scene: null, t: 0, pecker: null,

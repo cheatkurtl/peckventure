@@ -1,9 +1,9 @@
 // ============================================================
 //  PECKVENTURE 3D – Chunk-Mesher mit weichem Licht und Eck-AO
 // ============================================================
-/* global TALLGRASS, BUSH, GLOWSHROOM, HEARTROOT, TORCH, FLOWER_, LOOTNEST */
+/* global GRASS, SWAMPGRASS, TALLGRASS, BUSH, GLOWSHROOM, HEARTROOT, TORCH, FLOWER_, LOOTNEST */
 import { World, WY, CS } from './world.js';
-import { RT, OPAQ, TEX, GLOW, WATER, FERN, FLOWER, MUSHROOM, GLOWFERN, BERRYBUSH } from './blocks.js';
+import { RT, OPAQ, TEX, GLOW, WATER, FERN, FLOWER, MUSHROOM, GLOWFERN, BERRYBUSH, GLOWGRASS } from './blocks.js';
 import { TEX_INDEX } from './textures.js';
 
 const AO = [0.42, 0.62, 0.8, 1.0];
@@ -43,6 +43,9 @@ class Buf {
   }
 }
 
+// Zusatzgeometrie für die Foto-Texturen: abstehendes Laub und kurze Halme auf Wiesen
+export const MeshOpt = { cards: false, grass: false };
+
 function lightAt(x, y, z) { return World.light(x, y, z); }
 
 export function buildSection(cx, cy, cz) {
@@ -76,6 +79,35 @@ export function buildSection(cx, cy, cz) {
           cut.quad(v, uv, L, [0.92, flags], false);
         }
         continue;
+      }
+      if (MeshOpt.grass && (id === GRASS || id === SWAMPGRASS || id === GLOWGRASS) && y + 1 < WY && !B[colBase + y + 1]) {
+        const h = hash(x, y, z);
+        if (h < 0.62) {
+          const li = lightAt(x, y + 1, z), sk = (li >> 4) / 15, bl = (li & 15) / 15, layer = id === GLOWGRASS ? TEX_INDEX.glowfern : TEX_INDEX.tallgrass, a0 = h * 40, ht = 0.3 + hash(z, x, y) * 0.24, tint = id === GRASS ? 0.95 : 0.65;
+          const mx = x + 0.5 + (hash(y, z, x) - 0.5) * 0.4, mz = z + 0.5 + (hash(x, z, y) - 0.5) * 0.4;
+          for (let d = 0; d < 2; d++) {
+            const ax = Math.cos(a0 + d * 1.5) * 0.5, az = Math.sin(a0 + d * 1.5) * 0.5, y1 = y + 0.98;
+            v[0] = [mx - ax, y1, mz - az]; v[1] = [mx + ax, y1, mz + az]; v[2] = [mx + ax, y1 + ht, mz + az]; v[3] = [mx - ax, y1 + ht, mz - az];
+            uv[0] = [0, 0]; uv[1] = [1, 0]; uv[2] = [1, 1]; uv[3] = [0, 1];
+            for (let k = 0; k < 4; k++) L[k] = [layer, sk, bl, k < 2 ? 0.75 : 1];
+            cut.quad(v, uv, L, [tint, 17], false);
+          }
+        }
+      }
+      if (MeshOpt.cards && rt === 2) {
+        // Blattbüschel nur an der Außenseite der Krone
+        let open = 0; for (let d = 0; d < 6; d++) { const D = DIRS[d]; if (!get(x + D[0], y + D[1], z + D[2])) open++; }
+        if (open) {
+          let li = 0; for (let d = 0; d < 6; d++) { const D = DIRS[d], l = lightAt(x + D[0], y + D[1], z + D[2]); if ((l >> 4) * 16 + (l & 15) > (li >> 4) * 16 + (li & 15)) li = l; }
+          const sk = (li >> 4) / 15, bl = (li & 15) / 15, layer = TEX_INDEX[TEX[id][0]], a0 = hash(x, y, z) * 6.28, r = 0.92, fl = 12 + (GLOW[id] ? 2 : 0), ti = (hash(z, y, x) - 0.5) * 0.7;
+          for (let d = 0; d < 2; d++) {
+            const a = a0 + d * 1.57, ax = Math.cos(a) * r, az = Math.sin(a) * r, lx = -Math.sin(a) * r * ti, lz = Math.cos(a) * r * ti, mx = x + 0.5, my = y + 0.5, mz = z + 0.5;
+            v[0] = [mx - ax - lx, my - r, mz - az - lz]; v[1] = [mx + ax - lx, my - r, mz + az - lz]; v[2] = [mx + ax + lx, my + r, mz + az + lz]; v[3] = [mx - ax + lx, my + r, mz - az + lz];
+            uv[0] = [0, 0]; uv[1] = [1, 0]; uv[2] = [1, 1]; uv[3] = [0, 1];
+            for (let k = 0; k < 4; k++) L[k] = [layer, sk, bl, k < 2 ? 0.72 : 1];
+            cut.quad(v, uv, L, [0.95, fl], false);
+          }
+        }
       }
       const isWater = rt === 5, isGlass = rt === 7, isLeaf = rt === 2 || isGlass, isPlat = rt === 6;
       const target = isWater ? wat : isLeaf ? cut : op;

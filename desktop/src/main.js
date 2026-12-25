@@ -331,8 +331,19 @@ function selfTest() {
     try { const MPs = require('./mpserver.js'); const i = await MPs.start(24689); MPs.stop(); mp = 'ok:' + i.port; } catch (e) { mp = 'Fehler: ' + e.message; }
     let ded = 'n/a';
     try { ded = await selfTestDedicated(); } catch (e) { ded = 'Fehler: ' + e.message; }
-    console.log('SELFTEST ' + r + ' MP ' + mp + ' SERVER ' + ded + ' ERRORS ' + JSON.stringify(errs));
-    app.exit(0);
+    // Launcher: muss ohne Fehler laden und zeichnen
+    let lau = 'n/a';
+    try {
+      const l = new BrowserWindow({ width: 1000, height: 640, show: false, paintWhenInitiallyHidden: true, webPreferences });
+      l.webContents.on('console-message', (e, level, msg) => { if (level >= 3) errs.push('Launcher: ' + msg.slice(0, 200)); });
+      await l.loadFile(GAME('launcher.html'));
+      await new Promise(res => setTimeout(res, 2500));
+      const n = await l.webContents.executeJavaScript('Launcher.draw(), Launcher.frames || 0');
+      lau = n > 0 ? 'ok' : 'steht'; l.destroy();
+    } catch (e) { lau = 'Fehler: ' + e.message; }
+    const good = r.includes('"state":"game"') && mp.startsWith('ok') && ded.startsWith('ok') && lau === 'ok' && !errs.length;
+    console.log('SELFTEST ' + r + ' MP ' + mp + ' SERVER ' + ded + ' LAUNCHER ' + lau + ' ERRORS ' + JSON.stringify(errs));
+    app.exit(good ? 0 : 1);
   }, 3000);
 }
 

@@ -7,37 +7,39 @@ const Launcher = {
   cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 3.0 - Das große Update', '#ffd76a'],
-    ['Stufen, 17 Talente, Aufträge (K)', '#f3e3c3'],
-    ['Rolle (R), Sturzflug (C), Wuchtpick', '#f3e3c3'],
-    ['Leuchtwald, Dünen, Kirschhain', '#f3e3c3'],
-    ['Ruinen, Pyramiden, Nestriesen', '#f3e3c3'],
-    ['Neue Gegner und Alpha-Tiere', '#f3e3c3'],
-    ['2D: Seen, Angeln, neue Grafik', '#f3e3c3'],
-    ['Neue Musik und Raumklang', '#f3e3c3'],
-    ['· Bäume an der Wurzel fällen', '#a8937a'],
+    ['Version 3.1 - Foto-Texturen in 3D', '#ffd76a'],
+    ['Echte Rinde, Erde, Fels und Laub', '#f3e3c3'],
+    ['Buschige Bäume, Gras auf Wiesen', '#f3e3c3'],
+    ['Relief und Glanz aus den Fotos', '#f3e3c3'],
+    ['Alter Look: Texturpaket "Gemalt"', '#f3e3c3'],
+    ['· Stufen, 17 Talente, Aufträge (K)', '#a8937a'],
+    ['· Rolle (R), Sturzflug (C)', '#a8937a'],
+    ['· Leuchtwald, Dünen, Kirschhain', '#a8937a'],
+    ['· Ruinen, Pyramiden, Nestriesen', '#a8937a'],
     ['· Klettern, Gleiten, Tauchen', '#a8937a'],
     ['· 4 Bosse mit zweiter Phase', '#a8937a'],
     ['· Regen, Gewitter und Schnee', '#a8937a'],
     ['· Kuno der Kleiber handelt in 3D', '#a8937a'],
     ['· Viele Erfolge, 14 Aufgaben', '#a8937a'],
-    ['· Die 2D-Version bleibt spielbar', '#a8937a'],
+    ['Behoben: Launcher startet wieder', '#9ee07a'],
   ],
   starting: 0,
 
   async boot() {
     resize();
+    // Zuerst Einstellungen und Update-Suche: Selbst wenn die Kulisse einmal nicht lädt, bleibt das Update erreichbar
+    if (window.peckDesktop) { try { Object.assign(this.cfg, await window.peckDesktop.getCfg()); } catch (e) {} }
+    if (this.cfg.updates !== false) this.checkUpdate(); else this.upd = { state: 'off' };
     World.buildAtlas(); Sky.init(); UI.initHUD();
     Game.spr = buildPecker();
     Main.cursor = spriteFromMap(['K.....', 'KK....', 'KWK...', 'KWWK..', 'KWWWK.', 'KWWKKK', 'KKWK..', '..KK..'], { K: '#1a0c06', W: '#f3e3c3' });
     Main.readInfo();
-    if (window.peckDesktop) { try { Object.assign(this.cfg, await window.peckDesktop.getCfg()); } catch (e) {} }
-    if (this.cfg.updates !== false) this.checkUpdate(); else this.upd = { state: 'off' };
     // solange der Launcher offen ist, alle 10 Minuten erneut nachsehen
     setInterval(() => { const st = this.upd && this.upd.state; if (this.cfg.updates !== false && (st === 'current' || st === 'offline')) this.checkUpdate(true); }, 10 * 60 * 1000);
     Snd.setTrack('menu');
     let last = performance.now(), acc = 0;
     const loop = now => {
+      this.frames = (this.frames || 0) + 1;
       acc += Math.min(100, now - last); last = now;
       const edges = { lp: mouse.lp, rp: mouse.rp };
       let steps = 0;
