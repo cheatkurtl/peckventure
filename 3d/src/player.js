@@ -2,10 +2,10 @@
 //  PECKVENTURE 3D – Der Specht: Steuerung, Kamera, Fähigkeiten
 // ============================================================
 /* global STONE, DEEPROCK, PLANK, mixHex, keys, kp, mouse, Snd, T, IT, BEAKS, ARMORS, WINGS, opts, clamp, lerp,
-   TRUNK, ROTWOOD, BIRCH, AIR, LEAVES, TALLGRASS, LOOTNEST, SLEEPNEST, PLATFORM, TORCH, HEARTROOT */
+   TRUNK, ROTWOOD, BIRCH, AIR, LEAVES, TALLGRASS, LOOTNEST, SLEEPNEST, PLATFORM, TORCH, HEARTROOT, AMBER, IRON, CRYSTAL, Prog */
 import * as THREE from 'three';
 import { World, WY } from './world.js';
-import { SOLID, CLIMB, RT, WATER, PINE, OPAQ, CHEST } from './blocks.js';
+import { SOLID, CLIMB, RT, WATER, PINE, OPAQ, CHEST, SHRINE, BERRYBUSH, CACTUS, FLOWER } from './blocks.js';
 import { moveEntity, freeAt, boxHits, inWater, headInWater } from './physics.js';
 import { G, addItem, removeItem, countItem, toast, floatText, shake, stat, Parts, titleCard } from './state.js';
 import { buildWoodpecker } from './models.js';
@@ -52,7 +52,13 @@ export function aim(P) {
   const c = cam.front && !cam.fp ? { x: cam.cx, y: cam.cy, z: cam.cz } : R.camera.position;
   const head = [P.x, P.y + 0.42, P.z];
   const maxD = (cam.fp || cam.front ? 0 : cam.curDist || cam.dist) + REACH + 0.5 + (creative() ? 2 : 0);
-  const hit = World.raycast(c.x, c.y, c.z, d.x, d.y, d.z, maxD, id => id !== AIR && id !== WATER);
+  const px0 = Math.floor(P.x), py0 = Math.floor(P.y + 0.1), pz0 = Math.floor(P.z);
+  const solid = (id, x, y, z) => id !== AIR && id !== WATER && (SOLID[id] || CLIMB[id] || cam.fp || x !== px0 || z !== pz0 || y !== py0);
+  // Was zwischen Kamera und Specht liegt, zählt nicht als Ziel
+  const t0 = cam.fp || cam.front ? 0 : Math.max(0, (head[0] - c.x) * d.x + (head[1] - c.y) * d.y + (head[2] - c.z) * d.z - 0.3);
+  let hit = World.raycast(c.x + d.x * t0, c.y + d.y * t0, c.z + d.z * t0, d.x, d.y, d.z, maxD - t0, solid);
+  if (hit && !hit.face[0] && !hit.face[1] && !hit.face[2]) hit = World.raycast(c.x, c.y, c.z, d.x, d.y, d.z, maxD, solid);
+  else if (hit) hit.t += t0;
   let best = null;
   if (hit) {
     const bx = hit.x + 0.5, by = hit.y + 0.5, bz = hit.z + 0.5;
@@ -82,7 +88,9 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     if (m) m.root.visible = false;
     return;
   }
-  const W = WINGS[P.wings], BK = BEAKS[P.beak];
+  const W0 = WINGS[P.wings], BK0 = BEAKS[P.beak];
+  const W = { sta: Prog.sta(W0.sta), flap: W0.flap, glide: W0.glide * Prog.glide() };
+  const BK = { dmg: Math.round(BK0.dmg * Prog.dmg()), rate: Prog.rate(BK0.rate) };
   const k = keys;
   // Blick
   if (!uiBlock) {
@@ -98,9 +106,9 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
   if (!k.KeyW || uiBlock || P.cling || P.swim) P.sprint = false;
   if (creative()) {
     if (!uiBlock && kp.Space) { if (now - (P.spaceTapT || 0) < 300) { P.fly = !P.fly; P.spaceTapT = 0; if (P.fly) { P.cling = null; P.vy = Math.max(P.vy, 2); } } else P.spaceTapT = now; }
-    P.sta = WINGS[P.wings].sta;
+    P.sta = W.sta;
   } else P.fly = false;
-  cam.fovAdd += ((P.sprint ? 8 : 0) + (P.fly && P.sprint ? 4 : 0) - cam.fovAdd) * 0.15;
+  cam.fovAdd += ((P.sprint ? 8 : 0) + (P.dashT > 0 ? 10 : 0) + (P.diving ? 14 : 0) + (P.fly && P.sprint ? 4 : 0) - cam.fovAdd) * 0.15;
   if (mouse.wheel && keys.ShiftLeft) { cam.dist = clamp(cam.dist + mouse.wheel * 0.4, 1.6, 7); mouse.wheel = 0; }
   // Eingabe relativ zur Kamera
   let ix = 0, iz = 0;
@@ -111,9 +119,24 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
   P.swim = inWater(P);
   const jumpP = !uiBlock && kp.Space, jumpH = !uiBlock && k.Space;
 
+  // ---------- Ausweichrolle (R) und Sturzflug (C) ----------
+  if (P.dodge > 0) P.dodge--;
+  if (P.dashCd > 0) P.dashCd--;
+  if (!uiBlock && kp.KeyR && !P.cling && !P.fly && !(P.dashCd > 0)) {
+    const cost = Prog.dashCost();
+    if (P.sta >= cost) {
+      const dx = ml > 0 ? mx : Math.sin(P.yaw), dz = ml > 0 ? mz : Math.cos(P.yaw);
+      P.sta -= cost; P.dashT = 11; P.dodge = 20; P.dashCd = 34; P.dashX = dx; P.dashZ = dz; P.yaw = Math.atan2(dx, dz); P.diving = false;
+      if (!P.onGround) P.vy = Math.max(P.vy, 1.2);
+      Snd.play('dash'); stat('dashes'); Parts.burst(P.x, P.y + 0.2, P.z, '#f4f1e8', 8, 2, { grav: 2 });
+    } else if (!P.failT) { toast('Zu erschöpft für eine Rolle.', '#ffb070'); P.failT = 60; }
+  }
+  if (!uiBlock && kp.KeyC && !P.onGround && !P.swim && !P.fly && !P.cling && !P.diving && P.drumT <= 0) { P.diving = true; P.diveY = P.y; P.vy = Math.min(P.vy, -13); P.dashT = 0; Snd.play('dive'); }
+  if (P.diving && (P.swim || P.fly || P.cling)) P.diving = false;
+
   // ---------- Festkrallen am Stamm ----------
   if (P.fly) { /* fliegt */ }
-  else if (!P.cling && !P.onGround && P.drumT <= 0) tryCling(P, mx, mz, k.KeyW && !uiBlock);
+  else if (!P.cling && !P.onGround && P.drumT <= 0 && !P.diving && !(P.dashT > 0)) tryCling(P, mx, mz, k.KeyW && !uiBlock);
   else if (!P.cling && P.onGround && ml > 0 && !uiBlock && k.KeyW) tryCling(P, mx, mz, true, true);
   if (P.cling) {
     const C = P.cling;
@@ -162,9 +185,10 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     if (P.cling && P.drumCd <= 0 && kp.KeyF && !uiBlock) startDrum(P, hooks);
   } else {
     // ---------- Laufen, Springen, Flattern, Gleiten ----------
-    const spd = (P.onGround ? 3.4 : (P.gliding ? 4.6 : 3.0)) * (P.sprint ? 1.4 : 1);
+    const spd = (P.onGround ? 3.4 : (P.gliding ? 4.6 * (2 - Prog.glide()) : 3.0)) * (P.sprint ? 1.4 : 1) * Prog.speed();
     const acc = P.onGround ? 0.25 : 0.08;
     P.vx = lerp(P.vx, mx * spd, acc); P.vz = lerp(P.vz, mz * spd, acc);
+    if (P.dashT > 0) { P.dashT--; const v = 5 + P.dashT * 0.75; P.vx = P.dashX * v; P.vz = P.dashZ * v; if (G.frame % 2) Parts.add(P.x, P.y + 0.2, P.z, 0, 0.3, 0, '#ffffff', 0.05, 16, { grav: 0 }); }
     if (P.fly) {
       // Kreativ: freies Fliegen, Leertaste hoch, Shift runter
       const fs = P.sprint ? 12 : 6.5;
@@ -179,21 +203,26 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
       P.vy *= 0.9; P.vy = clamp(P.vy, -2.6, 3);
       if (jumpP && !under) { P.vy = 6.2; Snd.play('flap'); Parts.burst(P.x, P.y + 0.2, P.z, '#cfe8ff', 8, 1.6, { grav: 6 }); }
       P.vx *= 0.95; P.vz *= 0.95;
+    } else if (P.diving) {
+      P.vy = Math.max(-26, P.vy - 46 * dt);
+      if (G.frame % 2) Parts.add(P.x + (Math.random() - 0.5) * 0.3, P.y + 0.5, P.z + (Math.random() - 0.5) * 0.3, 0, 1, 0, '#e8f4ff', 0.04, 14, { grav: 0 });
     } else {
       P.vy -= 21 * dt;
     }
     if (jumpP && !P.swim && !P.fly) {
-      if (P.onGround) { P.vy = 6.6; Snd.play('jump'); P.hopT = 0; }
+      if (P.diving) { /* im Sturzflug kein Flattern */ }
+      else if (P.onGround) { P.vy = 6.6 * Prog.jump(); Snd.play('jump'); P.hopT = 0; }
       else if (P.sta >= W.flap) { P.vy = Math.max(P.vy, 5.8); P.sta -= W.flap; P.flapT = 14; Snd.play('flap'); stat('flaps'); Parts.burst(P.x, P.y + 0.3, P.z, '#ffffff', 3, 1.2, { grav: 2, size: 0.04 }); }
       else { if (!P.failT) { toast('Zu erschöpft zum Flattern.', '#ffb070'); P.failT = 60; } }
     }
-    P.gliding = !P.fly && !P.onGround && !P.swim && jumpH && P.vy < 0 && P.flapT <= 0;
+    P.gliding = !P.fly && !P.onGround && !P.swim && !P.diving && jumpH && P.vy < 0 && P.flapT <= 0;
     if (P.gliding) { P.vy = Math.max(P.vy, -1.5 * W.glide); P.sta = Math.max(0, P.sta - 0.03); }
-    P.vy = Math.max(P.vy, -24);
+    P.vy = Math.max(P.vy, -26);
     const vyBefore = P.vy;
     moveEntity(P, dt);
     if (P.fly && P.onGround && !jumpH) P.fly = false;
-    if (P.onGround && vyBefore < -15) { hurtPlayer(P, Math.round((-vyBefore - 15) * 4), null); }
+    if (P.diving && P.onGround) { P.diving = false; hooks.slam(P, Math.max(0, P.diveY - P.y), BK.dmg); }
+    else if (P.onGround && vyBefore < -15) { hurtPlayer(P, Math.max(1, Math.round((-vyBefore - 15) * 4 * Prog.fall())), null); }
     if (P.onGround || P.swim) P.sta = Math.min(W.sta, P.sta + 0.6);
     if (ml > 0.1) P.yaw = Math.atan2(mx, mz);
     if (ml > 0.1 && P.onGround) {
@@ -222,8 +251,12 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
   if (!uiBlock && mouse.l && P.peckCd <= 0 && P.drumT <= 0) {
     P.peckCd = BK.rate; P.peckT = 6;
     if (tg && tg.kind === 'ent') {
-      hooks.hitEnemy(tg.e, BK.dmg, P);
-      Snd.play('peck');
+      // vier Treffer in Folge: der vierte ist ein Wuchtpick
+      P.hitN = G.frame - (P.hitF || 0) < 70 ? (P.hitN || 0) + 1 : 1; P.hitF = G.frame;
+      const heavy = P.hitN % 4 === 0;
+      hooks.hitEnemy(tg.e, heavy ? Math.round(BK.dmg * 1.8) : BK.dmg, P);
+      Snd.play(heavy ? 'crit' : 'peck');
+      if (heavy) { shake(0.18); G.hitStop = Math.max(G.hitStop || 0, 3); Parts.burst(tg.x, tg.y, tg.z, '#ffe27a', 10, 4, { glow: true }); }
     } else if (tg && tg.kind === 'block' && creative()) {
       if (tg.id !== WATER && !(tg.y <= 0)) { P.peckCd = 6; breakBlock(P, tg.x, tg.y, tg.z, Object.assign({}, hooks, { spawnDrop() {}, lootNest() {} })); }
     } else if (tg && tg.kind === 'block') {
@@ -234,6 +267,7 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
   if (!uiBlock && mouse.rp) {
     if (tg && tg.kind === 'block' && tg.id === SLEEPNEST) hooks.sleep(tg);
     else if (tg && tg.kind === 'block' && tg.id === CHEST && !(keys.ShiftLeft || keys.ShiftRight) && hooks.openChest) hooks.openChest(tg);
+    else if (tg && tg.kind === 'block' && tg.id === SHRINE) hooks.shrine(tg);
     else if (tg && tg.kind === 'block' && tg.id === LOOTNEST) { breakBlock(P, tg.x, tg.y, tg.z, hooks); }
     else if (it && it.tile != null && tg && tg.kind === 'block') {
       const px = tg.x + tg.face[0], py = tg.y + tg.face[1], pz = tg.z + tg.face[2];
@@ -307,7 +341,10 @@ export function breakBlock(P, x, y, z, hooks, silent) {
   const t = T[id];
   World.set(x, y, z, AIR);
   stat('broke');
-  if (t.wood || CLIMB[id]) stat('wood');
+  if (t.wood || CLIMB[id]) { stat('wood'); Prog.event('wood'); }
+  const ore = id === AMBER ? 4 : id === IRON ? 6 : id === CRYSTAL ? 9 : 0;
+  if (ore && !creative()) { Prog.gain(ore); Prog.event('ore', id); }
+  if (id === FLOWER) Prog.event('flower');
   if (!silent) {
     Snd.play(RT[id] === 2 ? 'leaves' : 'break');
     Parts.burst(x + 0.5, y + 0.5, z + 0.5, t.map || '#8a7a6a', 14, 3.5);
@@ -320,14 +357,14 @@ export function breakBlock(P, x, y, z, hooks, silent) {
     if (hooks.chestChanged) hooks.chestChanged(k);
   }
   if (t.drop === 'LOOT') hooks.lootNest(x, y, z);
-  else if (t.drop) hooks.spawnDrop(t.drop, 1, x + 0.5, y + 0.5, z + 0.5);
+  else if (t.drop) hooks.spawnDrop(t.drop, id === BERRYBUSH ? 3 : id === CACTUS ? 1 : ore && Prog.dbl(true) ? 2 : 1, x + 0.5, y + 0.5, z + 0.5);
   else if (RT[id] === 3 && id === TALLGRASS && Math.random() < 0.08) hooks.spawnDrop('beere', 1, x + 0.5, y + 0.5, z + 0.5);
   if (id === LEAVES && Math.random() < 0.07) hooks.spawnDrop('haselnuss', 1, x + 0.5, y + 0.5, z + 0.5);
   // Pflanzen über dem Block fallen mit
   const above = World.get(x, y + 1, z);
   if (RT[above] === 3 || above === TORCH) breakBlock(P, x, y + 1, z, hooks, true);
   // Baum fällen: Stamm an der Wurzel gepickt
-  if (CLIMB[id] && SOLID[World.get(x, y - 1, z)] && !CLIMB[World.get(x, y - 1, z)]) fellTree(x, y + 1, z, hooks);
+  if (CLIMB[id] && !World.structsNear(x, z, 7).some(s => s.type === 'riese' || s.type === 'dorf') && SOLID[World.get(x, y - 1, z)] && !CLIMB[World.get(x, y - 1, z)]) fellTree(x, y + 1, z, hooks);
 }
 
 function fellTree(x, y, z, hooks) {
@@ -377,7 +414,7 @@ function fellTree(x, y, z, hooks) {
   if (Math.random() < 0.3) hooks.spawnDrop('harz', 1 + (Math.random() * 2 | 0), x + 0.5, y + 0.5, z + 0.5);
   Snd.play('break'); shake(0.3);
   floatText(x + 0.5, y + 1.5, z + 0.5, 'Baum gefällt! +' + wood + ' Holz', '#ffe08a');
-  stat('felled');
+  stat('felled'); Prog.event('fell'); Prog.gain(4);
 }
 
 export function tryPlace(P, x, y, z, tile) {
@@ -391,14 +428,14 @@ export function tryPlace(P, x, y, z, tile) {
   if (RT[tile] === 3 || tile === TORCH) { if (!SOLID[World.get(x, y - 1, z)]) return false; }
   if (Math.hypot(x + 0.5 - P.x, y + 0.5 - P.y, z + 0.5 - P.z) > REACH + 1.2) return false;
   World.set(x, y, z, tile);
-  Snd.play('place'); stat('placed');
+  Snd.play('place'); stat('placed'); Prog.event('place');
   if (tile === SLEEPNEST) { P.spawn = [x, y + 1, z]; G.stats.nest = 1; toast('Schlafhöhle gebaut: Hier wachst du künftig auf.', '#ffe08a'); }
   return true;
 }
 
 // ---------- Zunge ----------
 function tongueUpdate(P, hooks) {
-  const tg = P.tongue, max = 6;
+  const tg = P.tongue, max = 6 * Prog.tongue();
   const hx = P.x + Math.sin(P.yaw) * 0.3, hy = P.y + 0.45, hz = P.z + Math.cos(P.yaw) * 0.3;
   if (tg.out) {
     tg.len += 0.75;
@@ -406,7 +443,7 @@ function tongueUpdate(P, hooks) {
     // Gegenstände greifen
     for (const d of G.drops) if (!d.held && Math.hypot(d.x - ex, d.y - ey, d.z - ez) < 0.7) { d.held = true; tg.grab = d; tg.out = false; break; }
     // Gegner treffen
-    if (!tg.grab) for (const e of G.enemies) if (Math.hypot(e.x - ex, e.y + e.h / 2 - ey, e.z - ez) < Math.max(0.5, e.hw + 0.2)) { hooks.hitEnemy(e, 6 + P.beak * 3, P, true); stat('tongue'); tg.out = false; break; }
+    if (!tg.grab) for (const e of G.enemies) if (Math.hypot(e.x - ex, e.y + e.h / 2 - ey, e.z - ez) < Math.max(0.5, e.hw + 0.2)) { hooks.hitEnemy(e, Math.round((6 + P.beak * 3) * Prog.tongueDmg()), P, true); stat('tongue'); tg.out = false; break; }
     // Blöcke lecken
     const id = World.get(Math.floor(ex), Math.floor(ey), Math.floor(ez));
     if (tg.out && (SOLID[id] || CLIMB[id])) {
@@ -436,6 +473,7 @@ function tongueUpdate(P, hooks) {
 export function hungerUpdate(P, dt) {
   if (P.food == null) P.food = 20;
   if (P.dead || creative() || G.sleepT > 0) return;
+  if (Prog.regen() && P.hp < P.maxhp && P.food > 0) P.hp = Math.min(P.maxhp, P.hp + Prog.regen() * dt);
   let rate = 1 / 55;
   if (P.sprint) rate += 1 / 30;
   if (!P.onGround && !P.cling && !P.swim) rate += 1 / 70;
@@ -480,10 +518,11 @@ function deathMessage(cause) {
 }
 export function hurtPlayer(P, dmg, src, cause) {
   if (P.dead || P.iframes > 0 || G.sleepT > 0 || creative()) return;
+  if (P.dodge > 0 && src) { if (!(P.dodgeMsg > G.frame)) { P.dodgeMsg = G.frame + 40; floatText(P.x, P.y + 0.9, P.z, 'Ausgewichen!', '#a8e8ff'); stat('dodged'); Prog.event('dodge'); } return; }
   if (!cause) cause = src && src.n && src.type ? { kind: 'enemy', name: src.n } : src ? { kind: 'proj' } : { kind: 'fall' };
   P.lastCause = cause;
   const def = ARMORS[P.armor].def;
-  dmg = Math.max(1, Math.round(dmg * (1 - def / (def + 25))));
+  dmg = Math.max(1, Math.round(dmg * (1 - def / (def + 25)) * Prog.taken()));
   P.hp -= dmg; P.iframes = 45;
   floatText(P.x, P.y + 0.9, P.z, '-' + dmg, '#ff6a5a');
   Snd.play('hurt'); shake(0.35); G.flash = 0.35;
@@ -493,7 +532,7 @@ export function hurtPlayer(P, dmg, src, cause) {
 }
 export function killPlayer(P) {
   P.deathMsg = deathMessage(P.lastCause);
-  P.hp = 0; P.dead = true; P.deadT = 0; P.cling = null; P.tongue = null;
+  P.hp = 0; P.dead = true; P.deadT = 0; P.cling = null; P.tongue = null; P.diving = false; P.dashT = 0;
   Snd.play('fail'); stat('deaths');
   Parts.burst(P.x, P.y + 0.3, P.z, '#1c1a22', 20, 3); Parts.burst(P.x, P.y + 0.3, P.z, '#f4f1e8', 10, 3);
 }
@@ -505,7 +544,7 @@ export function respawn(P) {
     s = [s[0], World.topSolid(s[0], s[2]) + 1, s[2]];
   }
   P.x = s[0] + 0.5; P.y = s[1] + 0.05; P.z = s[2] + 0.5; P.vx = P.vy = P.vz = 0;
-  P.hp = P.maxhp; P.sta = WINGS[P.wings].sta; P.dead = false; P.iframes = 120; P.food = 20;
+  P.hp = P.maxhp; P.sta = Prog.sta(WINGS[P.wings].sta); P.dead = false; P.iframes = 120; P.food = 20;
   if (P.model) P.model.root.visible = true;
   titleCard('Neuer Versuch', 'Du wachst auf, etwas zerzaust.', '#f3e3c3');
 }
@@ -557,6 +596,8 @@ export function playerVisual(P, dt, remote) {
     p.head.position.z = 0.2 + peck * 0.08;
     if (P.swim) { p.wingL.rotation.z = -0.3 + Math.sin(t * 0.3) * 0.3; p.wingR.rotation.z = 0.3 - Math.sin(t * 0.3) * 0.3; }
   }
+  if (P.diving) { p.body.rotation.x = 1.25; p.wingL.rotation.set(0, 0.5, -0.25); p.wingR.rotation.set(0, -0.5, 0.25); p.legL.visible = p.legR.visible = false; }
+  if (P.dashT > 0) p.body.rotation.x = (11 - P.dashT) / 11 * Math.PI * 2;
   if (P.peckT > 0 && !P.cling && !P.onGround) p.head.rotation.x = -peck * 0.6;
   // Licht
   M.shade(P.x, P.y + 0.3, P.z);

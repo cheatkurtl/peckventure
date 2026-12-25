@@ -351,7 +351,7 @@ async function selfTestDedicated() {
     const { WebSocket } = require('ws');
     const ws = new WebSocket('ws://127.0.0.1:' + port);
     const t = setTimeout(() => { ws.close(); res(null); }, 5000);
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', proto: 2, name: 'Selbsttest' })));
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', proto: 3, name: 'Selbsttest' })));
     ws.on('message', d => { const m = JSON.parse(d.toString()); if (m.t === 'world') { clearTimeout(t); ws.close(); res(m); } });
     ws.on('error', () => res(null));
   });

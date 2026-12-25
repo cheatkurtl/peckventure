@@ -33,8 +33,7 @@ const Weather = {
     // Vogelgezwitscher am Tag
     if (--this.birdT <= 0) {
       this.birdT = irnd(240, 720);
-      if (!Sky.isNight(Game.time) && this.rain < 0.3 && outside) Snd.play('bird');
-      else if (Sky.isNight(Game.time) && outside && Math.random() < 0.3) Snd.play('owlFar');
+      if (Sky.isNight(Game.time) && outside && Math.random() < 0.3) Snd.play('owlFar');
     }
     // Sternschnuppen in klaren Nächten
     if (Sky.isNight(Game.time) && this.rain < 0.1 && Math.random() < 0.004) this.stars.push({ x: rnd(0, VW), y: rnd(0, VH * 0.3), vx: rnd(3, 5) * (Math.random() < 0.5 ? -1 : 1), vy: rnd(1, 2), life: 40 });
@@ -62,7 +61,7 @@ const Weather = {
         const seed = i * 977;
         const sx = ((hash2(i, 0, 77) * (VW + 40) + f * (2 + hash2(i, 1, 7))) % (VW + 40)) - 20;
         const wx = sx + cx, tx = Math.floor(wx / TS);
-        if (tx < 0 || tx >= WW) continue;
+        if (tx < 0 || tx >= WW || World.biome[tx] === 6) continue;
         const ground = World.top[tx] * TS - cy;
         const snow = World.biome[tx] === 3;
         const spd = snow ? 0.8 + hash2(i, 2, 3) * 0.6 : 5 + hash2(i, 2, 3) * 2;

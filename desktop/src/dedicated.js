@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { lanIPs } = require('./mpserver.js');
 
-const PROTO = 2, MAX_PLAYERS = 12;
+const PROTO = 3, MAX_PLAYERS = 12;
 const WX = 384, WY = 96, WZ = 384, N = WX * WY * WZ;
 const DAY_SECONDS = 720;                       // wie im Spiel: ein Tag dauert 12 Minuten
 

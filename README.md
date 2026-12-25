@@ -27,6 +27,20 @@ Danach findest du Peckventure im Anwendungsmenü oder startest es mit `peckventu
 
 Beim Start öffnet sich zuerst der Launcher (Neuigkeiten, Anzeige, Lautstärke, Wahl zwischen **3D** und **2D**), mit **Spielen** geht es los.
 
+## Neu in 3.0
+
+Für **3D und 2D**:
+- **Stufen und Talente** (`K`): Erfahrung für Kämpfe, Erze, Entdeckungen und Aufgaben, 17 Talente in drei Zweigen, dazu immer drei offene Aufträge
+- **Neue Bewegungen**: Ausweichrolle (`R`, kurz unverwundbar), Sturzflug mit Aufprallwelle (`C` in der Luft), jeder vierte Treffer ist ein Wuchtpick
+- **Neue Gebiete**: Leuchtwald, Dünenland, Kirschhain
+- **Bauwerke**: Ruinen, Pyramiden, hohle Nestriesen; Trommelsteine rufen per Rechtsklick eine Prüfung in drei Wellen herbei
+- **Neue Gegner**: Skorpion, Leuchtmotte, Moorkröte und seltene Alpha-Tiere mit besserer Beute
+- **Klang**: neue Melodien je Gebiet, Kampftrommeln, Wind, Regen, Wasser und Raumhall in Höhlen
+
+Zusätzlich in 2D: Seen und Höhlenteiche mit fließendem Wasser, Schwimmen und Angeln mit der Zunge, Mooshöhlen und Kristallgrotten, Türme, Tiere, neue Berge, Wolken und Lichter. Alte 2D-Welten laufen weiter, die neuen Gebiete gibt es nur in neuen Welten.
+
+**Mehrspieler:** Alle Mitspieler und der Server brauchen Version 3.0.
+
 ## Im Browser spielen
 
 Das Spiel ist reines HTML5/JavaScript. Über einen lokalen Webserver öffnen, z. B.:
@@ -48,6 +62,9 @@ python -m http.server 8765
 | Rechtsklick | Block setzen, essen, benutzen, schlafen |
 | Q / Mittelklick | Zunge: Beute greifen, Larven und Harz lecken |
 | F | Trommelwirbel am Stamm (Schockwelle) |
+| R | Ausweichrolle |
+| C in der Luft | Sturzflug |
+| K | Talente und Aufträge |
 | E | Mit Kuno dem Kleiber handeln |
 | Tab / I | Rucksack und Werkbank |
 | M | Karte |

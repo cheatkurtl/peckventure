@@ -10,7 +10,7 @@ export const G = {
   time: 0.3, day: 1, frame: 0, playTime: 0, kills: 0,
   bosses: { queen: 0, owl: 0, worm: 0, hawk: 0 }, stats: {}, quest: 0, questFlash: 0,
   toasts: [], texts: [], title: null, won: false, winShown: false, winAck: false,
-  shake: 0, sleepT: 0, flash: 0, scene: null,
+  shake: 0, sleepT: 0, flash: 0, scene: null, hitStop: 0, trial: null, camYaw: 0,
 };
 
 export function newInv() { return new Array(40).fill(null); }

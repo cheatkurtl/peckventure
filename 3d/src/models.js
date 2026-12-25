@@ -195,6 +195,24 @@ export function buildEnemy(kind) {
     M.box(b, 0.1, 0.05, 0.3, bd, 0, -0.01, 0.02);
     M.box(b, 0.11, 0.16, 0.16, sh, 0, 0.09, -0.04); M.box(b, 0.115, 0.08, 0.08, sd, 0, 0.1, -0.04);
     for (const s of [-1, 1]) { M.box(b, 0.015, 0.09, 0.015, bd, 0.025 * s, 0.06, 0.15); M.box(b, 0.025, 0.025, 0.025, M.mat('#2a2020'), 0.025 * s, 0.11, 0.15); }
+  } else if (kind === 'scorpion') {
+    const a = M.mat('#b07a34'), d = M.mat('#6a4318'), t = M.mat('#ff5a3a', true);
+    const b = M.pivot(null, 0, 0.16, 0, 'body');
+    M.box(b, 0.34, 0.14, 0.42, a, 0, 0, 0); for (let i = 0; i < 3; i++) M.box(b, 0.35, 0.03, 0.04, d, 0, 0.06, -0.12 + i * 0.12);
+    for (const s of [-1, 1]) { M.box(b, 0.08, 0.08, 0.2, a, 0.2 * s, 0, 0.28); M.box(b, 0.14, 0.1, 0.16, d, 0.2 * s, 0.01, 0.42); M.box(b, 0.04, 0.04, 0.03, M.mat('#1c1a22'), 0.07 * s, 0.07, 0.21); }
+    const st = M.pivot(b, 0, 0.02, -0.2, 'sting'); [[0.05, -0.08], [0.17, -0.16], [0.3, -0.16], [0.4, -0.07]].forEach(([y, z], i) => M.box(st, 0.12 - i * 0.015, 0.13, 0.12, i % 2 ? d : a, 0, y, z)); M.box(st, 0.05, 0.06, 0.12, t, 0, 0.42, 0.04);
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const lg = M.pivot(b, 0.17 * s, 0, 0.12 - i * 0.12, 'leg' + i + s); M.box(lg, 0.22, 0.03, 0.03, d, 0.1 * s, -0.06, 0); }
+  } else if (kind === 'moth') {
+    const f = M.mat('#d8f0e8'), w = M.mat('#4fd8c8', true), k = M.mat('#1f4a50');
+    const b = M.pivot(null, 0, 0.2, 0, 'body');
+    M.box(b, 0.12, 0.12, 0.3, f, 0, 0, 0); M.box(b, 0.14, 0.14, 0.12, k, 0, 0.01, 0.17);
+    for (const s of [-1, 1]) { M.box(b, 0.02, 0.1, 0.02, f, 0.05 * s, 0.11, 0.2); const p = M.pivot(b, 0.06 * s, 0.05, 0, s < 0 ? 'wingL' : 'wingR'); M.box(p, 0.36, 0.02, 0.26, w, 0.18 * s, 0, 0.04); M.box(p, 0.24, 0.02, 0.2, f, 0.13 * s, 0, -0.16); M.box(p, 0.09, 0.025, 0.09, k, 0.22 * s, 0, 0.05); }
+  } else if (kind === 'toad') {
+    const g = M.mat('#6a7a3a'), l = M.mat('#b8b878'), d = M.mat('#4a5628');
+    const b = M.pivot(null, 0, 0.17, 0, 'body');
+    M.box(b, 0.42, 0.24, 0.42, g, 0, 0, 0); M.box(b, 0.38, 0.12, 0.36, l, 0, -0.08, 0.05); M.box(b, 0.36, 0.14, 0.16, g, 0, 0.03, 0.27);
+    for (let i = 0; i < 6; i++) M.box(b, 0.06, 0.04, 0.06, d, ((i * 37) % 7 - 3) * 0.05, 0.13, ((i * 23) % 7 - 3) * 0.05);
+    for (const s of [-1, 1]) { M.box(b, 0.1, 0.1, 0.1, g, 0.13 * s, 0.15, 0.2); M.box(b, 0.05, 0.06, 0.03, M.mat('#ffc040', true), 0.13 * s, 0.16, 0.255); M.box(b, 0.12, 0.12, 0.24, d, 0.23 * s, -0.08, -0.08); M.box(b, 0.08, 0.1, 0.1, d, 0.18 * s, -0.1, 0.2); }
   } else if (kind === 'hawklet') {
     const g = M.mat('#7d8794'), w = M.mat('#e0dcd4'), o = M.mat('#ffb000', true);
     const b = M.pivot(null, 0, 0.25, 0, 'body');

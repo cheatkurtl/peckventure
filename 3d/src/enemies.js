@@ -1,12 +1,12 @@
 // ============================================================
 //  PECKVENTURE 3D – Gegner, Drops, Geschosse, Kuno
 // ============================================================
-/* global Snd, IT, T, pick, irnd, rnd, clamp, BEAKS, AIR */
+/* global Snd, IT, T, pick, irnd, rnd, clamp, BEAKS, AIR, Prog */
 import * as THREE from 'three';
 import { World, SEA } from './world.js';
 import { SOLID } from './blocks.js';
 import { moveEntity, freeAt } from './physics.js';
-import { G, addItem, canAdd, toast, floatText, Parts, stat, shake } from './state.js';
+import { G, addItem, canAdd, toast, floatText, Parts, stat, shake, titleCard } from './state.js';
 import { buildEnemy, buildKuno } from './models.js';
 import { iconTexture } from './icons.js';
 import { hurtPlayer } from './player.js';
@@ -27,6 +27,10 @@ export const ETYPES = {
   hedgehog: { n: 'Igel', hp: 20, dmg: 0, hw: 0.2, h: 0.24, spd: 0.9, ai: 'animal', passive: true, scare: 0, drops: [['stachel', 1, 2, 0.7], ['schnecke', 1, 1, 0.3]], blood: '#8a6a50' },
   snail: { n: 'Schnecke', hp: 6, dmg: 0, hw: 0.12, h: 0.16, spd: 0.25, ai: 'animal', passive: true, scare: 0, drops: [['schnecke', 1, 1, 1]], blood: '#d8c8a0' },
   hawklet: { n: 'Sperber', hp: 45, dmg: 20, hw: 0.26, h: 0.4, spd: 5.2, ai: 'fly', drops: [['flughaut', 1, 1, 0.3]], fly: true, blood: '#7d8794' },
+  // neue Gebiete (3.0)
+  scorpion: { n: 'Skorpion', hp: 44, dmg: 16, hw: 0.28, h: 0.3, spd: 2.7, ai: 'walk', drops: [['chitin', 1, 3, 0.9], ['stachel', 1, 1, 0.6]], blood: '#c08a3a' },
+  moth: { n: 'Leuchtmotte', hp: 26, dmg: 12, hw: 0.2, h: 0.3, spd: 3.3, ai: 'fly', drops: [['seide', 1, 1, 0.6], ['leuchtpilz', 1, 2, 0.5]], fly: true, blood: '#7af0e0' },
+  toad: { n: 'Moorkröte', hp: 48, dmg: 14, hw: 0.28, h: 0.36, spd: 2.4, ai: 'leap', drops: [['schuppe', 1, 1, 0.5], ['larve', 1, 2, 0.6]], blood: '#6a7a3a' },
 };
 
 export function spawnEnemy(type, x, y, z, minion) {
@@ -37,6 +41,17 @@ export function spawnEnemy(type, x, y, z, minion) {
   G.scene.add(e.model.root);
   G.enemies.push(e);
   return e;
+}
+// Alpha-Tiere: größer, zäher, bessere Beute
+export function makeElite(e) {
+  e.elite = true; e.hp = e.maxhp = Math.round(e.maxhp * 2.6); e.dmg = Math.round(e.dmg * 1.35); e.n = 'Alpha-' + e.n; e.model.root.scale.setScalar(1.5); e.hw *= 1.2; e.h *= 1.35;
+  e.drops = e.drops.map(([id, a, b, p]) => [id, a + 1, b + 2, 1]).concat([['bernstein', 2, 4, 1], ['herzwurzel', 1, 1, 0.12]]);
+}
+// Klang aus der Richtung der Quelle (relativ zum Blick)
+export function sound3(n, x, y, z, vol) {
+  const P = G.P; if (!P) return;
+  const dx = x - P.x, dz = z - P.z, d = Math.hypot(dx, y - P.y, dz), yaw = G.camYaw || 0;
+  Snd.playAt(n, (vol || 1) * Math.max(0, 1 - d / 26), d < 0.5 ? 0 : (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(3, d) * 0.85);
 }
 export function removeEnemy(e) { const i = G.enemies.indexOf(e); if (i < 0) return; G.scene.remove(e.model.root); e.model.dispose(); G.enemies.splice(i, 1); if (e.netId && !e.remote && Net.gone) Net.gone(e); }
 // Mehrspieler-Haken für Tiere (setzt animalsync.js)
@@ -50,8 +65,9 @@ function pickTarget(e, P) {
 }
 
 export function hurtEnemy(e, dmg, src, light) {
-  const crit = Math.random() < 0.1;
-  if (crit) dmg = Math.round(dmg * 1.5);
+  // Treffer eines Mitspielers: der hat schon gewürfelt
+  const crit = !e.killer && Math.random() < Prog.crit();
+  if (crit) { dmg = Math.round(dmg * 1.6); G.hitStop = Math.max(G.hitStop || 0, 3); Snd.play('crit'); }
   if (e.remote) { e.flash = 8; Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 6, 2.5); Snd.play('hit'); if (e.passive) Snd.play(e.type + 'Hurt', 0.9); if (Net.hit) Net.hit(e, dmg, src, light); return; }
   e.hp -= dmg; e.flash = 8; e.panic = 240;
   if (e.passive) Snd.play(e.type + 'Hurt', 0.9);
@@ -63,8 +79,8 @@ export function hurtEnemy(e, dmg, src, light) {
   if (e.hp <= 0) killEnemy(e, src && src.drumKill);
 }
 export function killEnemy(e, drum) {
-  Snd.play('kill');
-  Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, 18, 3.5);
+  sound3('kill', e.x, e.y, e.z);
+  Parts.burst(e.x, e.y + e.h / 2, e.z, e.blood, e.elite ? 40 : 18, e.elite ? 5 : 3.5);
   // von einem Mitspieler erlegt: Beute und Zählung gehen an ihn
   if (e.killer && Net.loot) {
     const l = [];
@@ -73,8 +89,9 @@ export function killEnemy(e, drum) {
     Net.loot(e, l);
     removeEnemy(e); return;
   }
-  for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x, e.y + 0.3, e.z);
-  if (e.passive) { stat('animal_' + e.type); removeEnemy(e); return; }
+  for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b) * (Prog.dbl() ? 2 : 1), e.x, e.y + 0.3, e.z);
+  if (e.passive) { stat('animal_' + e.type); Prog.gain(2); Prog.event('animal', e.type); removeEnemy(e); return; }
+  creditKill(e.type, e.elite); G.hitStop = Math.max(G.hitStop || 0, 4); shake(e.elite ? 0.4 : 0.15);
   if (Math.random() < 0.12) spawnDrop('larve', 1, e.x, e.y + 0.3, e.z);
   if (e.type === 'goldbeetle') { toast('Goldkäfer erwischt! Was für ein Schatz.', '#ffd76a'); stat('gold'); }
   G.kills++; stat('kill_' + e.type);
@@ -82,6 +99,12 @@ export function killEnemy(e, drum) {
   removeEnemy(e);
 }
 
+// Erfahrung und Aufträge für einen besiegten Gegner
+export function creditKill(type, elite) {
+  const d = ETYPES[type]; if (!d) return;
+  Prog.kill((d.hp * 0.3 + d.dmg * 0.35) * (elite ? 3 : 1) + (type === 'goldbeetle' ? 30 : 0));
+  Prog.event('kill', type); if (elite) { stat('elites'); Prog.event('elite'); }
+}
 const near = (e, P) => Math.hypot(P.x - e.x, P.y - e.y, P.z - e.z);
 // Gegner schieben sich gegenseitig leicht auseinander
 function separate(e) {
@@ -100,6 +123,7 @@ function remoteUpdate(e, dt, P) {
   e.t++;
   if (e.flash > 0) e.flash--;
   if (!e.net || performance.now() - e.netSeen > 2500) { removeEnemy(e); return; }
+  if ((e.net[4] & 4) && !e.elite) makeElite(e);
   const [tx, ty, tz, yaw, fl] = e.net, ox = e.x, oz = e.z;
   const far = Math.hypot(tx - e.x, ty - e.y, tz - e.z) > 6;
   e.x += (tx - e.x) * (far ? 1 : 0.2); e.y += (ty - e.y) * (far ? 1 : 0.2); e.z += (tz - e.z) * (far ? 1 : 0.2);
@@ -116,8 +140,7 @@ function animalSound(e, P, force) {
   e.callT = (e.callT ?? 300 + Math.random() * 900) - 1;
   if (e.callT > 0 && !force) return;
   e.callT = e.type === 'snail' ? 1500 + Math.random() * 2000 : 500 + Math.random() * 1100;
-  const d = Math.hypot(P.x - e.x, P.y - e.y, P.z - e.z);
-  if (d < 22) Snd.play(e.type, Math.max(0.05, 1 - d / 22));
+  sound3(e.type, e.x, e.y, e.z);
 }
 export function enemyUpdate(e, dt, P, night) {
   if (e.remote) { remoteUpdate(e, dt, P); return; }
@@ -141,7 +164,7 @@ export function enemyUpdate(e, dt, P, night) {
       else { tx = Math.sin(e.t * 0.03 + e.wander); tz = Math.cos(e.t * 0.027); ty = Math.sin(e.t * 0.05) * 0.6; }
     } else if (e.type === 'hawklet') {
       if (dist < 30) {
-        if (e.cd <= 0 && dist < 14) { e.dive = 40; e.cd = 150; Snd.play('screech'); }
+        if (e.cd <= 0 && dist < 14) { e.dive = 40; e.cd = 150; sound3('screech', e.x, e.y, e.z); }
         if (e.dive > 0) { e.dive--; tx = dx / dl * 1.5; tz = dz / dl * 1.5; ty = (P.y + 0.3 - e.y) * 1.5; }
         else { const a = e.t * 0.02; tx = Math.cos(a); tz = Math.sin(a); ty = (P.y + 6 - e.y) * 0.4; }
       } else { tx = Math.cos(e.t * 0.01); tz = Math.sin(e.t * 0.01); ty = 0; }
@@ -176,7 +199,7 @@ export function enemyUpdate(e, dt, P, night) {
     if (e.kb <= 0) { e.vx += (wx * e.spd * want - e.vx) * 0.15; e.vz += (wz * e.spd * want - e.vz) * 0.15; }
     else { e.vx *= 0.92; e.vz *= 0.92; }
     e.vy -= 21 * dt;
-    if (e.ai === 'leap' && e.onGround && dist < 5 && e.cd <= 0 && !P.dead) { e.vy = 6.5; e.vx = dx / dl * e.spd * 1.6; e.vz = dz / dl * e.spd * 1.6; e.cd = 90; Snd.play('jump'); }
+    if (e.ai === 'leap' && e.onGround && dist < 5 && e.cd <= 0 && !P.dead) { e.vy = 6.5; e.vx = dx / dl * e.spd * 1.6; e.vz = dz / dl * e.spd * 1.6; e.cd = 90; sound3(e.type === 'toad' ? 'croak' : 'jump', e.x, e.y, e.z); }
     if (e.onGround && (e.hitX || e.hitZ) && want > 0 && e.type !== 'snail') e.vy = 6.2;
     moveEntity(e, dt);
     if (World.get(Math.floor(e.x), Math.floor(e.y + 0.1), Math.floor(e.z)) === 28) { e.vy = Math.max(e.vy, 1.5); }
@@ -195,9 +218,12 @@ function poseModel(e) {
   let dy = e.yaw - r.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
   r.rotation.y += dy * 0.2;
   const p = M.p;
-  if (p.wingL) { const a = Math.sin(e.t * (e.type === 'wasp' ? 1.6 : 0.5)) * 0.8; p.wingL.rotation.z = a; p.wingR.rotation.z = -a; }
+  if (p.wingL) { const a = Math.sin(e.t * (e.type === 'wasp' ? 1.6 : 0.5)) * 0.8;
+    if (e.elite && e.t % 6 === 0) Parts.add(e.x + (Math.random() - 0.5) * 0.6, e.y + e.h, e.z + (Math.random() - 0.5) * 0.6, 0, 0.8, 0, '#ffb03a', 0.05, 26, { grav: 0, glow: true }); p.wingL.rotation.z = a; p.wingR.rotation.z = -a; }
   if (e.type === 'snake') for (let i = 0; i < 6; i++) p['seg' + i].position.x = Math.sin(e.t * 0.2 - i * 0.9) * 0.08 * (Math.hypot(e.vx, e.vz) > 0.2 ? 1 : 0.3);
   for (let i = 0; i < 4; i++) for (const s of [-1, 1, '']) { const lg = p['leg' + i + s]; if (lg) lg.rotation.x = Math.sin(e.t * 0.5 + i) * 0.5 * (Math.hypot(e.vx, e.vz) > 0.2 ? 1 : 0); }
+  if (e.elite && !e.fly && e.t % 6 === 0) Parts.add(e.x + (Math.random() - 0.5) * 0.6, e.y + e.h, e.z + (Math.random() - 0.5) * 0.6, 0, 0.8, 0, '#ffb03a', 0.05, 26, { grav: 0, glow: true });
+  if (p.sting) p.sting.rotation.x = Math.sin(e.t * 0.12) * 0.2;
   if (p.tail) p.tail.rotation.x = -0.6 + Math.sin(e.t * 0.15) * 0.15;
   if (p.head && e.ai === 'animal' && e.type === 'quail') p.head.position.z = (p.head.userData.z0 ??= p.head.position.z) + (Math.hypot(e.vx, e.vz) > 0.2 ? Math.sin(e.t * 0.6) * 0.03 : 0);
   if (e.type === 'hedgehog' && p.body) { const k = e.curl ? 0.75 : 1; p.body.scale.set(k, e.curl ? 1.15 : 1, k); }
@@ -215,6 +241,7 @@ function animalTick(P, night) {
   const y = World.topSolid(x, z) + 1;
   if (y <= SEA || World.get(x, y - 1, z) === 28) return;
   const b = World.biomeAt(x, z);
+  if (b === 6) return;
   let type;
   if (b === 3) type = pick(['snail', 'snail', 'hedgehog']);
   else if (night) type = pick(['hedgehog', 'hedgehog', 'snail']);
@@ -239,7 +266,10 @@ export function spawnTick(P, night) {
     y = World.topSolid(x, z) + 1;
     if (y <= SEA) return;
     const b = World.biomeAt(x, z);
-    if (night) type = pick(['marten', 'marten', 'bat', 'bat', 'beetle', 'spider']);
+    if (b === 6) type = pick(['scorpion', 'scorpion', 'snake', night ? 'bat' : 'beetle']);
+    else if (b === 8) type = pick(['moth', 'moth', 'moth', night ? 'spider' : 'beetle', night ? 'bat' : 'wasp']);
+    else if (b === 3 && Math.random() < 0.45) type = 'toad';
+    else if (night) type = pick(['marten', 'marten', 'bat', 'bat', 'beetle', 'spider']);
     else if (b === 3) type = pick(['snake', 'snake', 'wasp', 'beetle']);
     else if (b === 2) type = pick(['beetle', 'hawklet', 'wasp']);
     else type = pick(['beetle', 'beetle', 'wasp', 'wasp', 'snake']);
@@ -258,8 +288,14 @@ export function spawnTick(P, night) {
   }
   const d = ETYPES[type];
   if (!freeAt(d, x + 0.5, y, z + 0.5)) return;
-  spawnEnemy(type, x + 0.5, y + 0.02, z + 0.5);
+  const e = spawnEnemy(type, x + 0.5, y + 0.02, z + 0.5);
+  // weiter draußen und an späteren Tagen sind die Gegner zäher
+  if (type !== 'goldbeetle') {
+    e.hp = e.maxhp = Math.round(e.maxhp * (1 + 0.8 * danger(P)));
+    if (G.day > 1 && Math.random() < 0.05 + 0.05 * danger(P)) makeElite(e);
+  }
 }
+export function danger(P) { return Math.min(1, Math.hypot(P.x - World.spawn[0], P.z - World.spawn[2]) / 1600 + (G.day - 1) / 50); }
 
 // ---------- Drops ----------
 const spriteMats = {};
@@ -278,7 +314,7 @@ export function dropsUpdate(dt, P) {
     d.age++;
     if (!d.held) {
       const dist = Math.hypot(P.x - d.x, P.y + 0.25 - d.y, P.z - d.z);
-      if (!P.dead && (d.magnet || (dist < 2.2 && d.age > 25)) && canAdd(P.inv, d.id)) {
+      if (!P.dead && (d.magnet || (dist < 2.2 * Prog.pickup() && d.age > 25)) && canAdd(P.inv, d.id)) {
         d.magnet = true;
         const k = 9 / Math.max(0.4, dist);
         d.vx = (P.x - d.x) * k * 0.5; d.vy = (P.y + 0.3 - d.y) * k * 0.5; d.vz = (P.z - d.z) * k * 0.5;
@@ -308,13 +344,15 @@ export function dropsUpdate(dt, P) {
 export function lootNest(x, y, z) {
   const deep = y < World.surfaceY(x, z) - 10;
   const L = [['larve', 1, 3, 0.8], ['harz', 1, 3, 0.6], ['beere', 2, 4, 0.45], ['bernstein', 1, 3, 0.35], ['herzwurzel', 1, 1, 0.08]];
+  const st = World.structsNear(x, z, 14)[0];
+  if (st) L.push(['bernstein', 2, 5, 0.8], ['eisen', 1, 4, 0.5], ['kristall', 1, 2, 0.25], ['herzwurzel', 1, 1, 0.12], ['larvenbrei', 1, 2, 0.4]);
   if (deep) L.push(['eisen', 2, 5, 0.4], ['fackel', 3, 6, 0.4], ['kristall', 1, 3, 0.18], ['seide', 1, 2, 0.2]);
   let any = false;
   for (const [id, a, b, p] of L) if (Math.random() < p) { spawnDrop(id, irnd(a, b), x + 0.5, y + 0.5, z + 0.5); any = true; }
   if (!any) spawnDrop('larve', 1, x + 0.5, y + 0.5, z + 0.5);
   if (World.get(x, y, z) !== AIR) World.set(x, y, z, AIR);
   floatText(x + 0.5, y + 1, z + 0.5, 'Nest geplündert!', '#ffe08a');
-  stat('nests'); Snd.play('pickup');
+  stat('nests'); Snd.play('pickup'); Prog.gain(st ? 12 : 6); Prog.event('nest');
 }
 
 // ---------- Geschosse (Federn, Windstöße, Stacheln) ----------
@@ -339,17 +377,62 @@ export function projsUpdate(dt, P) {
 
 // ---------- Schockwelle beim Trommeln ----------
 export function drumShock(P) {
-  const R0 = 5.5;
+  const R0 = 5.5, dmg = Math.round((14 + BEAKS[P.beak].dmg) * Prog.drumDmg());
   let hits = 0;
   for (const e of G.enemies.slice()) {
     const d = Math.hypot(e.x - P.x, e.y - P.y, e.z - P.z);
-    if (d < R0) { hurtEnemy(e, 14 + BEAKS[P.beak].dmg, { x: P.x, z: P.z, drumKill: true }); hits++; }
+    if (d < R0) { hurtEnemy(e, dmg, { x: P.x, z: P.z, drumKill: true }); hits++; }
   }
-  if (G.boss && G.boss.alive) { const c = G.boss.center(); if (Math.hypot(c[0] - P.x, c[1] - P.y, c[2] - P.z) < R0 + 2) G.boss.hurt(14 + BEAKS[P.beak].dmg, P); }
+  if (G.boss && G.boss.alive) { const c = G.boss.center(); if (Math.hypot(c[0] - P.x, c[1] - P.y, c[2] - P.z) < R0 + 2) G.boss.hurt(dmg, P); }
   for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2; Parts.add(P.x, P.y + 0.3, P.z, Math.cos(a) * 7, 0.5, Math.sin(a) * 7, '#ffe9b0', 0.08, 26, { grav: 0, drag: 0.92, glow: true }); }
   Snd.play('boom'); shake(0.4);
   if (hits) floatText(P.x, P.y + 1.2, P.z, 'Trommelwirbel!', '#ffd76a', true);
   stat('drums');
+}
+
+// ---------- Aufprall nach dem Sturzflug ----------
+export function slam(P, h, base) {
+  const pow = Math.min(1, h / 14), R0 = 2.2 + pow * 2.2, dmg = Math.round(base * (0.8 + pow * 2.4) * Prog.dive());
+  Snd.play('slam'); shake(0.25 + pow * 0.5);
+  const id = World.get(Math.floor(P.x), Math.floor(P.y - 0.1), Math.floor(P.z)), col = (T[id] && T[id].map) || '#8a7a6a';
+  for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2; Parts.add(P.x + Math.cos(a) * 0.4, P.y + 0.1, P.z + Math.sin(a) * 0.4, Math.cos(a) * (3 + pow * 4), 1.5 + Math.random() * 2, Math.sin(a) * (3 + pow * 4), col, 0.07, 34); }
+  P.vy = 4; let n = 0;
+  for (const e of G.enemies.slice()) if (!e.passive && Math.hypot(e.x - P.x, e.y - P.y, e.z - P.z) < R0 + e.hw) { hurtEnemy(e, dmg, P); n++; }
+  if (G.boss && G.boss.alive) for (const hb of G.boss.hitboxes()) if (Math.hypot(hb[0] - P.x, hb[1] - P.y, hb[2] - P.z) < R0 + hb[3]) { G.boss.hurt(dmg, P); n++; break; }
+  if (n) { P.dodge = 16; floatText(P.x, P.y + 1.1, P.z, 'Sturzpick!', '#ffd76a', true); stat('slams'); Prog.event('slam'); }
+}
+
+// ---------- Prüfung am Trommelstein: drei Wellen ----------
+export function startTrial(tg) {
+  if (G.trial) { toast('Die Prüfung läuft schon!', '#ffb070'); return; }
+  if (G.boss) return;
+  G.trial = { x: tg.x + 0.5, y: tg.y, z: tg.z + 0.5, bx: tg.x, by: tg.y, bz: tg.z, wave: 0, t: 90 };
+  Snd.play('trial'); shake(0.3); titleCard('Prüfung des Trommelsteins', 'Überstehe drei Wellen', '#ffb04a');
+}
+export function trialUpdate(P, dt) {
+  const q = G.trial; if (!q) return;
+  if (G.frame % 3 === 0) { const a = G.frame * 0.1; Parts.add(q.x + Math.cos(a) * 0.9, q.y + 0.2, q.z + Math.sin(a) * 0.9, 0, 1.4, 0, '#ffb04a', 0.06, 50, { grav: 0, glow: true }); }
+  const end = msg => { for (const e of G.enemies.slice()) if (e.trial) removeEnemy(e); G.trial = null; if (msg) toast(msg, '#ff9c7a'); };
+  if (P.dead) { end('Die Prüfung ist gescheitert. Der Stein wartet auf dich.'); return; }
+  if (Math.hypot(P.x - q.x, P.y - q.y, P.z - q.z) > 34) { end('Du hast die Prüfung verlassen.'); return; }
+  q.left = G.enemies.filter(e => e.trial).length;
+  if (q.t > 0) { if (--q.t === 0) {
+    if (q.wave >= 3) {
+      World.set(q.bx, q.by, q.bz, 58); G.trial = null;
+      for (const [id, n] of [['bernstein', irnd(6, 10)], ['kristall', irnd(1, 4)], ['larvenbrei', 2]].concat(Math.random() < 0.6 ? [['herzwurzel', 1]] : [])) spawnDrop(id, n, q.x, q.y + 1.3, q.z);
+      titleCard('Prüfung bestanden', 'Der Trommelstein verstummt', '#9ee07a'); Snd.play('win'); stat('trials'); Prog.gain(140); Prog.event('trial'); return;
+    }
+    q.wave++;
+    const b = World.biomeAt(q.x, q.z), deck = b === 6 ? ['scorpion', 'scorpion', 'snake'] : b === 3 ? ['toad', 'snake', 'beetle'] : b === 8 ? ['moth', 'moth', 'spider'] : ['beetle', 'minibeetle', 'wasp', 'snake'], late = ['marten', 'spider'].concat(deck);
+    const n = 2 + q.wave + Math.floor(danger(P) * 3);
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283 + Math.random(), type = pick(q.wave === 3 ? late : deck);
+      for (let k = 0; k < 12; k++) { const r = 4 + k * 0.5, x = q.x + Math.cos(a + k) * r, z = q.z + Math.sin(a + k) * r; let y = q.y - 2; while (y < q.y + 4 && !freeAt(ETYPES[type], x, y, z)) y++; if (!freeAt(ETYPES[type], x, y, z)) continue;
+        const e = spawnEnemy(type, x, y + 0.02, z, true); e.trial = true; e.hp = e.maxhp = Math.round(e.maxhp * (1 + danger(P) * 0.8)); if (q.wave === 3 && i === 0) makeElite(e); Parts.burst(x, y + 0.3, z, '#ffb04a', 10, 2, { glow: true }); break; }
+    }
+    Snd.play('trial'); toast('Welle ' + q.wave + ' von 3', '#ffb04a');
+  } return; }
+  if (!q.left) q.t = 80;
 }
 
 // ---------- Kuno, der Kleiber-Händler ----------

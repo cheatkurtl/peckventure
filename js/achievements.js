@@ -21,6 +21,15 @@ const ACH = [
   { id: 'star', n: 'Sternschnabel', d: 'Stelle den Sternschnabel her.', ok: () => Game.P.beak >= 4 },
   { id: 'build', n: 'Baumeister', d: 'Setze 200 Blöcke.', ok: s => s.placed >= 200 },
   { id: 'trade', n: 'Handelsvogel', d: 'Tausche 10 Mal bei Kuno.', ok: s => s.traded >= 10 },
+  { id: 'fish', n: 'Zungenangler', d: 'Angle 10 Fische mit der Zunge.', ok: s => s.fish >= 10 },
+  { id: 'slam', n: 'Fallbeil', d: 'Triff 25 Mal mit dem Sturzflug.', ok: s => s.slams >= 25 },
+  { id: 'dodge', n: 'Nicht erwischt', d: 'Weiche 20 Treffern mit der Rolle aus.', ok: s => s.dodged >= 20 },
+  { id: 'elite', n: 'Alphajäger', d: 'Besiege 5 Alpha-Tiere.', ok: s => s.elites >= 5 },
+  { id: 'trial', n: 'Geprüft', d: 'Bestehe 3 Prüfungen am Trommelstein.', ok: s => s.trials >= 3 },
+  { id: 'explore', n: 'Weltenbummler', d: 'Entdecke 10 Bauwerke.', ok: s => s.structs >= 10 },
+  { id: 'biomes', n: 'Alle Lüfte', d: 'Besuche alle neun Gebiete.', ok: s => s.prog && s.prog.found && [0, 1, 2, 3, 4, 5, 6, 7, 8].every(b => s.prog.found['b' + b]) },
+  { id: 'lvl10', n: 'Trommler', d: 'Erreiche Stufe 10.', ok: s => s.prog && s.prog.lvl >= 10 },
+  { id: 'lvl25', n: 'Altmeister', d: 'Erreiche Stufe 25.', ok: s => s.prog && s.prog.lvl >= 25 },
   { id: 'sleep', n: 'Siebenschläfer', d: 'Verschlafe 3 Nächte in deiner Schlafhöhle.', ok: s => s.slept >= 3 },
 ];
 
@@ -66,14 +75,14 @@ const Ach = {
   },
   drawScreen() {
     const cols = VW >= 420 ? 2 : 1, rows = Math.ceil(ACH.length / cols);
-    const cw = Math.floor(Math.min(240, (VW - 24) / cols)), w = cw * cols + 16, h = rows * 22 + 36;
+    const cw = Math.floor(Math.min(240, (VW - 24) / cols)), w = cw * cols + 16, rh = Math.min(22, Math.floor((VH - 62) / rows)), h = rows * rh + 36;
     const x = Math.round(VW / 2 - w / 2), y = Math.round(Math.max(24, VH / 2 - h / 2));
     UI.panel(x, y, w, h, 'Erfolge ' + this.count() + '/' + ACH.length);
     ACH.forEach((a, i) => {
-      const ax = x + 8 + (i % cols) * cw, ay = y + 10 + Math.floor(i / cols) * 22, on = !!this.got[a.id];
+      const ax = x + 8 + (i % cols) * cw, ay = y + 10 + Math.floor(i / cols) * rh, on = !!this.got[a.id];
       this.trophy(ax, ay + 1, on);
       text(a.n, ax + 19, ay + 1, on ? '#ffd76a' : '#8a7a68', 1, 0);
-      text(a.d, ax + 19, ay + 10, on ? '#c9b8a0' : '#6a5a48', 1, 0, false);
+      if (rh >= 18) text(a.d, ax + 19, ay + 10, on ? '#c9b8a0' : '#6a5a48', 1, 0, false);
     });
     return UI.btn(VW / 2 - 40, y + h - 20, 80, 13, 'Zurück') || kp.Escape;
   },

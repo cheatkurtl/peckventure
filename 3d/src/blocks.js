@@ -95,7 +95,29 @@ RECIPES.push(
   { o: 'nusskuchen', n: 1, i: { haselnuss: 4, wachtelei: 1, beere: 2 }, fire: true },
 );
 
-export const NB = 48;
+// ---------- Neue Gebiete und Bauwerke (3.0) ----------
+export const CHERRYLEAF = 48, CHERRYLOG = 49, GLOWLEAF = 50, GLOWLOG = 51, GLOWGRASS = 52, CACTUS = 53, DEADBUSH = 54, GLOWFERN = 55, SPIKE = 56, SHRINE = 57, SHRINEOFF = 58, MOSSSTONE = 59, BERRYBUSH = 60;
+defT(CHERRYLEAF, { n: 'Kirschblüten', hard: 0.5, drop: 'kirschlaub', map: '#f0a0c0' });
+defT(CHERRYLOG, { n: 'Kirschbaum', climb: true, hard: 3, drop: 'holz', map: '#6a3a3a', wood: true });
+defT(GLOWLEAF, { n: 'Leuchtlaub', hard: 0.5, drop: 'leuchtlaub', map: '#3ac8b8' });
+defT(GLOWLOG, { n: 'Leuchtstamm', climb: true, hard: 3.4, drop: 'holz', map: '#3a4a6a', wood: true });
+defT(GLOWGRASS, { n: 'Leuchtmoos', solid: true, hard: 1.4, drop: 'erde', map: '#1f6a62' });
+defT(CACTUS, { n: 'Kaktus', solid: true, hard: 1.5, drop: 'kaktusfeige', map: '#4a8a3a' });
+defT(DEADBUSH, { n: 'Dornbusch', hard: 0.2, drop: null, map: null, deco: true });
+defT(GLOWFERN, { n: 'Leuchtfarn', hard: 0.1, drop: 'leuchtfarn', map: null, deco: true });
+defT(SPIKE, { n: 'Tropfstein', hard: 1, drop: 'stein', map: null, deco: true });
+defT(SHRINE, { n: 'Trommelstein', solid: true, hard: 9999, map: '#ffb04a' });
+defT(SHRINEOFF, { n: 'Stiller Trommelstein', solid: true, hard: 6, drop: 'moosziegel', map: '#7a7068' });
+defT(MOSSSTONE, { n: 'Moosfels', solid: true, hard: 4, drop: 'moosfels', map: '#64745a' });
+defT(BERRYBUSH, { n: 'Beerenstrauch', hard: 0.4, drop: 'beere', map: null, deco: true });
+IT.kirschlaub = { id: 'kirschlaub', n: 'Kirschblüten', tile: CHERRYLEAF, d: 'Rosa Schmuck für jedes Nest.' };
+IT.leuchtlaub = { id: 'leuchtlaub', n: 'Leuchtlaub', tile: GLOWLEAF, d: 'Schimmert auch im Dunkeln.' };
+IT.leuchtfarn = { id: 'leuchtfarn', n: 'Leuchtfarn', tile: GLOWFERN };
+IT.moosfels = { id: 'moosfels', n: 'Moosfels', tile: MOSSSTONE };
+IT.kaktusfeige = { id: 'kaktusfeige', n: 'Kaktusfeige', heal: 8, food: 3, d: 'Süß und saftig. Sättigung +3, Leben +8.' };
+Object.assign(ICON_MAPS, { kaktusfeige: ['...g....', '..gGg...', '.RRRRR..', 'RMRRYRr.', 'RRYRRRr.', 'RRRRRYr.', '.RYRRr..', '..rrr...'] });
+
+export const NB = 61;
 // Render-Arten: 0 Luft, 1 Würfel, 2 Laub (Alpha, nicht gegeneinander gekappt), 3 Kreuz (Pflanzen), 4 Fackel, 5 Wasser, 6 Flach (Plattform), 7 Glas
 export const RT = new Uint8Array(NB);
 export const SOLID = new Uint8Array(NB);    // Kollision
@@ -163,9 +185,22 @@ def(LIGHTPLANK, 1, 'lightplank');
 def(SANDSTONE, 1, ['sandstone_top', 'sandstone', 'sandstone_top']);
 def(SMOOTHSTONE, 1, 'smoothstone');
 def(CAMPFIRE, 3, 'campfire', { emit: 14, glow: 1 });
+def(CHERRYLEAF, 2, 'cherryleaf', { dim: 1 });
+def(CHERRYLOG, 1, ['cherry_top', 'cherry_side', 'cherry_top']);
+def(GLOWLEAF, 2, 'glowleaf', { dim: 1, glow: 1 });
+def(GLOWLOG, 1, ['glow_top', 'glow_side', 'glow_top']);
+def(GLOWGRASS, 1, ['glowmoss_top', 'glowmoss_side', 'dirt']);
+def(CACTUS, 1, ['cactus_top', 'cactus_side', 'cactus_top']);
+def(DEADBUSH, 3, 'deadbush');
+def(GLOWFERN, 3, 'glowfern', { emit: 6, glow: 1 });
+def(SPIKE, 3, 'spike');
+def(SHRINE, 1, ['shrine_top', 'shrine_side', 'stonebrick'], { emit: 12, glow: 1 });
+def(SHRINEOFF, 1, ['smoothstone', 'shrineoff_side', 'stonebrick']);
+def(MOSSSTONE, 1, 'mossstone');
+def(BERRYBUSH, 3, 'berrybush');
 // Schlafhöhle ist ein Würfel, aber man kann darin schlafen
 SOLID[SLEEPNEST] = 1;
 
 export const CLIMB = new Uint8Array(NB);
-for (const id of [TRUNK, ROTWOOD, BIRCH, PINE]) CLIMB[id] = 1;
+for (const id of [TRUNK, ROTWOOD, BIRCH, PINE, CHERRYLOG, GLOWLOG]) CLIMB[id] = 1;
 export const isLeaf = id => RT[id] === 2;

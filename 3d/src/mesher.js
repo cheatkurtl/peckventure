@@ -3,14 +3,14 @@
 // ============================================================
 /* global TALLGRASS, BUSH, GLOWSHROOM, HEARTROOT, TORCH, FLOWER_, LOOTNEST */
 import { World, WY, CS } from './world.js';
-import { RT, OPAQ, TEX, GLOW, WATER, FERN, FLOWER, MUSHROOM } from './blocks.js';
+import { RT, OPAQ, TEX, GLOW, WATER, FERN, FLOWER, MUSHROOM, GLOWFERN, BERRYBUSH } from './blocks.js';
 import { TEX_INDEX } from './textures.js';
 
 const AO = [0.42, 0.62, 0.8, 1.0];
 // Natürliche Texturen werden je Block zufällig gedreht (oben) oder gespiegelt (Seiten),
 // damit sich auf großen Flächen kein Kachelmuster zeigt
-const ROT_NAMES = ['dirt', 'grass_top', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'snow', 'mud', 'swamp_top', 'bedrock', 'sandstone_top', 'amber', 'iron', 'oak_top', 'pine_top', 'birch_top', 'rot_top', 'ice'];
-const FLIP_NAMES = ['dirt', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'mud', 'bedrock', 'grass_side', 'snow_side', 'swamp_side', 'amber', 'iron', 'oak_side', 'pine_side', 'birch_side', 'rot_side', 'sandstone'];
+const ROT_NAMES = ['dirt', 'grass_top', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'snow', 'mud', 'swamp_top', 'bedrock', 'sandstone_top', 'amber', 'iron', 'oak_top', 'pine_top', 'birch_top', 'rot_top', 'ice', 'glowmoss_top', 'mossstone', 'cherry_top', 'glow_top'];
+const FLIP_NAMES = ['dirt', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'mud', 'bedrock', 'grass_side', 'snow_side', 'swamp_side', 'amber', 'iron', 'oak_side', 'pine_side', 'birch_side', 'rot_side', 'sandstone', 'glowmoss_side', 'mossstone', 'cherry_side', 'glow_side'];
 let ROT = null, FLIP = null;
 const SHADE = [0.82, 0.82, 1.0, 0.55, 0.7, 0.7]; // +X -X +Y -Y +Z -Z
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -65,7 +65,7 @@ export function buildSection(cx, cy, cz) {
         const h = hash(x, y, z);
         const jx = rt === 4 ? 0 : (h - 0.5) * 0.3, jz = rt === 4 ? 0 : (hash(z, x, y) - 0.5) * 0.3;
         const w = rt === 4 ? 0.32 : 0.48, ht = id === TALLGRASS || id === FERN ? 0.85 + h * 0.3 : (rt === 4 ? 0.8 : 1);
-        const wind = (id === TALLGRASS || id === FERN || id === FLOWER || id === BUSH) ? 1 : 0;
+        const wind = (id === TALLGRASS || id === FERN || id === FLOWER || id === BUSH || id === GLOWFERN || id === BERRYBUSH) ? 1 : 0;
         const flags = wind + (GLOW[id] ? 2 : 0);
         const mx = x + 0.5 + jx, mz = z + 0.5 + jz;
         for (let d = 0; d < 2; d++) {

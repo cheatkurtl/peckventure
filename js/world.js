@@ -11,6 +11,9 @@ const BIOMES = [
   { n: 'Tannenhöhen', off: -16, amp: 24, tree: 0.15, grass: 0, bush: 0 },
   { n: 'Moorsenke', off: 7, amp: 3, tree: 0.08, grass: 0.5, bush: 0.03 },
   { n: 'Blumenwiese', off: 2, amp: 6, tree: 0.025, grass: 0.7, bush: 0.12 },
+  { n: 'Dünenland', off: 0, amp: 14, tree: 0.07, grass: 0, bush: 0 },
+  { n: 'Kirschhain', off: -3, amp: 9, tree: 0.15, grass: 0.6, bush: 0.03 },
+  { n: 'Leuchtwald', off: 3, amp: 8, tree: 0.14, grass: 0.3, bush: 0 },
 ];
 
 const World = {
@@ -35,6 +38,7 @@ const World = {
     this.dirtyAt(x, y);
     this.updateTop(x);
     if (this.explored[i]) this.mapPx(x, y);
+    Wild.wake(x, y);
   },
   updateTop(x) {
     let y = 0;
@@ -56,16 +60,18 @@ const World = {
     this.biome = new Uint8Array(WW);
     this.surf = new Int16Array(WW);
     this.top = new Int16Array(WW);
-    this.dmg.clear();
+    this.dmg.clear(); this.lakes = []; this.sites = [];
     const tl = this.tiles, wl = this.walls;
     const S = (x, y, id) => { if (x >= 0 && x < WW && y >= 0 && y < WH) tl[y * WW + x] = id; };
     const G = (x, y) => (x >= 0 && x < WW && y >= 0 && y < WH) ? tl[y * WW + x] : BEDROCK;
 
     yield ['Biome werden verteilt', 0.05];
-    let x = 0, last = -1;
+    // jedes Gebiet kommt mindestens einmal vor
+    let x = 0, last = -1; const bag = [];
     while (x < WW) {
-      const len = ri(120, 210);
-      let b; do { b = ri(0, BIOMES.length - 1); } while (b === last);
+      const len = ri(105, 150);
+      if (!bag.length) { for (let i = 0; i < BIOMES.length; i++) bag.push(i); for (let i = bag.length - 1; i > 0; i--) { const j = ri(0, i); [bag[i], bag[j]] = [bag[j], bag[i]]; } if (bag[bag.length - 1] === last) bag.unshift(bag.pop()); }
+      const b = bag.pop();
       last = b;
       for (let i = x; i < Math.min(WW, x + len); i++) this.biome[i] = b;
       x += len;
@@ -95,11 +101,12 @@ const World = {
         let id;
         if (y >= WH - 3 || (y >= WH - 6 && hash2(xx, y, seed) < 0.45)) id = BEDROCK;
         else if (y < stoneY) {
-          if (y === h) id = b === 3 ? SNOW : b === 4 ? SWAMPGRASS : GRASS;
+          if (y === h) id = b === 3 ? SNOW : b === 4 ? SWAMPGRASS : b === 6 ? SANDT : b === 8 ? GLOWG : GRASS;
           else if (b === 3 && y < h + 4) id = SNOW;
           else if (b === 4 && y < h + 5) id = MUD;
+          else if (b === 6 && y < h + 14) id = SANDT;
           else id = DIRT;
-          if (y > h + 3 && fbm(xx * 0.1, y * 0.1, seed + 23, 2) > 0.7) id = STONE;
+          if (y > h + 3 && id !== SANDT && fbm(xx * 0.1, y * 0.1, seed + 23, 2) > 0.7) id = STONE;
         } else if (y < deepY) {
           id = STONE;
           if (fbm(xx * 0.08, y * 0.08, seed + 21, 2) > 0.68) id = DIRT;
@@ -180,19 +187,29 @@ const World = {
       this.rooms.push([rx, ry, rw, rh]);
     }
 
+    yield ['Seen füllen sich', 0.64];
+    Wild.lakes(this, R, ri, S, G);
+    yield ['Alte Mauern werden gefunden', 0.65];
+    Wild.sites(this, R, ri, S, G);
+    yield ['Moos und Kristalle wachsen', 0.66];
+    Wild.caves(this, R, ri, S, G);
+
     yield ['Bäume wachsen', 0.68];
     let lastTree = -10;
     for (let xx = 8; xx < WW - 8; xx++) {
       const b = this.biome[xx], h = this.surf[xx], B = BIOMES[b];
       if (Math.abs(xx - mid) < 4) continue;
       const ground = G(xx, h);
-      if (![GRASS, SNOW, SWAMPGRASS].includes(ground)) continue;
+      if (b === 6) { if (ground === SANDT && G(xx, h - 1) === AIR && xx - lastTree > 4 && R() < B.tree && !this.sites.some(s => Math.abs(s.x - xx) < 24)) { const n = ri(2, 5); for (let k = 1; k <= n; k++) S(xx, h - k, CACT); if (n > 3 && R() < 0.6) { const sd = R() < 0.5 ? 1 : -1; S(xx + sd, h - 2, CACT); S(xx + sd, h - 3, CACT); } lastTree = xx; } continue; }
+      if (![GRASS, SNOW, SWAMPGRASS, GLOWG].includes(ground) || this.sites.some(s => Math.abs(s.x - xx) < 13)) continue;
       if (G(xx, h - 1) !== AIR) continue;
       if (xx - lastTree < 5 || R() > B.tree) continue;
-      const dead = R() < (b === 4 ? 0.35 : 0.08);
+      const dead = R() < (b === 4 ? 0.35 : b === 8 ? 0.02 : 0.08);
       if (dead) { this.treeDead(xx, h, R, S, G); lastTree = xx; continue; }
       if (b === 1) this.treeBirch(xx, h, R, S, G);
       else if (b === 3) this.treePine(xx, h, R, S, G);
+      else if (b === 7) { if (xx - lastTree < 9) continue; Wild.treeCherry(xx, h, R, S, G); }
+      else if (b === 8) { if (xx - lastTree < 7) continue; Wild.treeGlow(xx, h, R, S, G); }
       else {
         if (this.surf[xx + 1] !== h || G(xx + 1, h - 1) !== AIR) continue;
         this.treeOak(xx, h, R, S, G, b === 2 ? AUTUMNLEAF : LEAVES);
@@ -205,9 +222,14 @@ const World = {
       const h = this.surf[xx], B = BIOMES[this.biome[xx]];
       if (G(xx, h - 1) !== AIR || !T[G(xx, h)].solid) continue;
       const r = R();
+      if (this.biome[xx] === 8) { if (r < 0.05) S(xx, h - 1, GLOWSHROOM); else if (r < 0.4) S(xx, h - 1, CAVEFERN); continue; }
+      if (G(xx, h) === BRICK || G(xx, h) === CACT) continue;
       if (r < B.bush) S(xx, h - 1, BUSH);
       else if (r < B.bush + B.grass) S(xx, h - 1, TALLGRASS);
     }
+
+    // Schilf am Ufer
+    for (const [a, c, lv] of this.lakes) for (const x0 of [a, c]) for (let xx = x0 - 6; xx <= x0 + 6; xx++) { const h = this.surf[clamp(xx, 0, WW - 1)]; if (Math.abs(h - lv) < 3 && T[G(xx, h)].solid && [AIR, TALLGRASS].includes(G(xx, h - 1)) && this.biome[xx] !== 3 && R() < 0.5) S(xx, h - 1, REED); }
 
     yield ['Schätze werden versteckt', 0.82];
     const floorSpot = (y0, y1, tries) => {
@@ -281,16 +303,16 @@ const World = {
   //  Kachel-Texturen (prozedural, 4 Varianten à 8x8)
   // ---------------------------------------------------------
   buildAtlas() {
-    const N = 32, V = 4;
+    const N = NTILES, V = 4;
     const [c, g] = mkCanvas(N * TS, V * TS);
     for (let id = 1; id < N; id++) if (T[id]) for (let v = 0; v < V; v++) this.paintTile(g, id, v, id * TS, v * TS);
     this.atlas = c;
     // Wände: dunklere Varianten von Erde/Stein/Tiefgestein/Bretter
-    const [wc, wg] = mkCanvas(5 * TS, V * TS);
-    const wsrc = [0, DIRT, STONE, DEEPROCK, PLANK];
-    for (let w = 1; w < 5; w++) for (let v = 0; v < V; v++) wg.drawImage(c, wsrc[w] * TS, v * TS, TS, TS, w * TS, v * TS, TS, TS);
+    const [wc, wg] = mkCanvas(8 * TS, V * TS);
+    const wsrc = [0, DIRT, STONE, DEEPROCK, PLANK, MOSS, CRYSTAL, BRICK];
+    for (let w = 1; w < 8; w++) for (let v = 0; v < V; v++) wg.drawImage(c, wsrc[w] * TS, v * TS, TS, TS, w * TS, v * TS, TS, TS);
     wg.globalCompositeOperation = 'source-atop';
-    wg.fillStyle = 'rgba(12,8,10,0.62)'; wg.fillRect(0, 0, wc.width, wc.height);
+    wg.fillStyle = 'rgba(12,8,10,0.44)'; wg.fillRect(0, 0, wc.width, wc.height);
     this.wallAtlas = wc;
   },
   paintTile(g, id, v, ox, oy) {
@@ -322,6 +344,7 @@ const World = {
         px(x, y, col);
       }
     };
+    if (id >= POOL) { Wild.paint(g, id, v, ox, oy, r, px, fill, speck, leaves); return; }
     switch (id) {
       case DIRT: dirt(); break;
       case GRASS:
@@ -447,7 +470,7 @@ const World = {
     const [LR, LG, LB] = this.light, op = this.opq;
     if (!this.tOp) {
       this.tOp = new Float32Array(T.length); this.tLeaf = new Uint8Array(T.length); this.tLit = [];
-      for (let q = 0; q < T.length; q++) { const t = T[q] || {}; this.tOp[q] = t.solid ? 0.19 : (t.leaf ? 0.1 : 0.075); this.tLeaf[q] = t.leaf ? 1 : 0; this.tLit[q] = t.light || null; }
+      for (let q = 0; q < T.length; q++) { const t = T[q] || {}; this.tOp[q] = t.solid ? 0.19 : (t.water ? 0.11 : t.leaf ? 0.09 : 0.062); this.tLeaf[q] = t.leaf ? 1 : 0; this.tLit[q] = t.light || null; }
     }
     const TOP = this.tOp, TLF = this.tLeaf, TLI = this.tLit, tiles = this.tiles, walls = this.walls, top = this.top;
     const s0 = sky[0], s1 = sky[1], s2 = sky[2];
@@ -483,9 +506,11 @@ const World = {
         }
       }
     }
-    const d = this.lImg.data;
+    // Halbschatten anheben, damit Höhlen lesbar bleiben
+    if (!this.gam) { this.gam = new Uint8Array(256); for (let q = 0; q < 256; q++) this.gam[q] = Math.round(Math.pow(q / 255, 0.7) * 255); }
+    const d = this.lImg.data, GM = this.gam;
     for (let k = 0, n = w * h, q = 0; k < n; k++, q += 4) {
-      d[q] = LR[k] * 255; d[q + 1] = LG[k] * 255; d[q + 2] = LB[k] * 255; d[q + 3] = 255;
+      d[q] = GM[Math.min(255, LR[k] * 255) | 0]; d[q + 1] = GM[Math.min(255, LG[k] * 255) | 0]; d[q + 2] = GM[Math.min(255, LB[k] * 255) | 0]; d[q + 3] = 255;
     }
     this.lG.putImageData(this.lImg, 0, 0);
   },
@@ -540,13 +565,26 @@ const World = {
       const i = y * WW + x, w = wl[i];
       if (w && !T[tl[i]].solid) g.drawImage(WA, w * TS, ((hash2(x, y, 3) * 4) | 0) * TS, TS, TS, (x - xa) * TS, (y - ya) * TS, TS, TS);
     }
+    // Tiefe: Höhlenwände dunkeln neben festem Gestein ab
+    for (let y = ya; y < ya + 16 && y < WH - 1; y++) for (let x = Math.max(1, xa); x < xa + 16 && x < WW - 1; x++) {
+      const i = y * WW + x; if (!wl[i] || T[tl[i]].solid) continue;
+      const sx = (x - xa) * TS, sy = (y - ya) * TS;
+      for (let k = 0; k < 3; k++) {
+        g.fillStyle = `rgba(6,3,8,${0.34 - k * 0.1})`;
+        if (y > 0 && T[tl[i - WW]].solid) g.fillRect(sx, sy + k, TS, 1);
+        if (T[tl[i - 1]].solid) g.fillRect(sx + k, sy, 1, TS);
+        if (T[tl[i + 1]].solid) g.fillRect(sx + TS - 1 - k, sy, 1, TS);
+        if (k < 2 && T[tl[i + WW]].solid) g.fillRect(sx, sy + TS - 1 - k, TS, 1);
+      }
+    }
     for (let y = ya; y < ya + 16 && y < WH; y++) for (let x = xa; x < xa + 16 && x < WW; x++) {
       const i = y * WW + x, id = tl[i];
       if (!id) continue;
-      if (id === TORCH || id === TALLGRASS || id === BUSH) { c.anim.push(i); continue; }
+      if (id === POOL) continue; // Wasser wird über den Figuren gezeichnet
+      if (id === TORCH || id === TALLGRASS || id === BUSH || id === REED || id === CAVEFERN || id === VINE) { c.anim.push(i); continue; }
       const sx = (x - xa) * TS, sy = (y - ya) * TS, v = (hash2(x, y, 1) * 4) | 0, t = T[id];
       let drawId = id;
-      if ((id === GRASS || id === SWAMPGRASS) && y > 0 && T[tl[i - WW]].solid) drawId = id === GRASS ? DIRT : MUD;
+      if ((id === GRASS || id === SWAMPGRASS || id === GLOWG) && y > 0 && T[tl[i - WW]].solid) drawId = id === SWAMPGRASS ? MUD : DIRT;
       g.drawImage(A, drawId * TS, v * TS, TS, TS, sx, sy, TS, TS);
       if (t.solid) {
         const up = y > 0 ? T[tl[i - WW]].solid : false, dn = y < WH - 1 ? T[tl[i + WW]].solid : true;
@@ -556,6 +594,11 @@ const World = {
         if (!dn) g.fillRect(sx, sy + TS - 1, TS, 1);
         if (!lf) g.fillRect(sx, sy, 1, TS);
         if (!rt) g.fillRect(sx + TS - 1, sy, 1, TS);
+        // freie Ecken abrunden, damit Kanten nicht wie Kästchen wirken
+        if (id !== PLANK && id !== BRICK && id !== LAMP) for (const [a, b, px] of [[up, lf, 0], [up, rt, 7], [dn, lf, 0], [dn, rt, 7]].map((q, k) => [q[0], q[1], [q[2], k < 2 ? 0 : 7]])) if (!a && !b) {
+          g.clearRect(sx + px[0], sy + px[1], 1, 1);
+          if (wl[i]) g.drawImage(WA, wl[i] * TS + px[0], px[1], 1, 1, sx + px[0], sy + px[1], 1, 1);
+        }
       }
     }
   },
@@ -578,8 +621,9 @@ const World = {
         if (x < x0 || x > x1 || y < y0 || y > y1) continue;
         const id = tl[i], sx = x * TS - cx, sy = y * TS - cy;
         if (id === TORCH) { this.drawTorch(sx, sy, frame, x); continue; }
-        if (id !== TALLGRASS && id !== BUSH) continue;
         const v = (hash2(x, y, 1) * 4) | 0;
+        if (id === VINE) { let k = y; while (k > y - 9 && k > 0 && tl[(k - 1) * WW + x] === VINE) k--; const s = Math.round(Math.sin(frame * 0.022 + x * 0.9 + (y - k) * 0.35) * Math.min(1.6, (y - k) * 0.4)); ctx.drawImage(A, id * TS, v * TS, TS, TS, sx + s, sy, TS, TS); continue; }
+        if (id !== TALLGRASS && id !== BUSH && id !== REED && id !== CAVEFERN) continue;
         const sway = Math.sin(frame * 0.03 + x * 0.7) > 0.6 ? 1 : 0;
         ctx.drawImage(A, id * TS, v * TS, TS, TS - 3, sx + sway, sy, TS, TS - 3);
         ctx.drawImage(A, id * TS, v * TS + TS - 3, TS, 3, sx, sy + TS - 3, TS, 3);
@@ -633,7 +677,7 @@ const World = {
     let c = this.mapRGB[id];
     if (!c) {
       const w = this.walls[i];
-      if (w) c = w === 1 ? [54, 34, 22] : w === 2 ? [44, 44, 50] : w === 4 ? [96, 64, 36] : [32, 30, 40];
+      if (w) c = w === 1 ? [54, 34, 22] : w === 2 ? [44, 44, 50] : w === 4 ? [96, 64, 36] : w === 5 ? [36, 54, 34] : w === 6 ? [36, 60, 84] : w === 7 ? [70, 62, 56] : [32, 30, 40];
       else c = y < this.top[x] ? [134, 184, 224] : [40, 34, 30];
     }
     const f = y > this.surf[x] ? 0.9 - Math.min(0.25, (y - this.surf[x]) / 900) : 1;
@@ -681,10 +725,10 @@ const World = {
     }
   },
   serialize() {
-    return { seed: this.seed, tiles: this.rle(this.tiles), walls: this.rle(this.walls), exp: this.rle(this.explored), biome: Array.from(this.biome).join(','), surf: Array.from(this.surf).join(',') };
+    return { seed: this.seed, tiles: this.rle(this.tiles), walls: this.rle(this.walls), exp: this.rle(this.explored), sites: this.sites || [], biome: Array.from(this.biome).join(','), surf: Array.from(this.surf).join(',') };
   },
   deserialize(o) {
-    this.seed = o.seed;
+    this.seed = o.seed; this.sites = o.sites || []; this.lakes = [];
     this.tiles = new Uint8Array(WW * WH); this.walls = new Uint8Array(WW * WH); this.explored = new Uint8Array(WW * WH);
     this.unrle(o.tiles, this.tiles); this.unrle(o.walls, this.walls); this.unrle(o.exp, this.explored);
     this.biome = Uint8Array.from(o.biome.split(',').map(Number));
@@ -696,6 +740,7 @@ const World = {
   },
 };
 
+const hexA = (h, a) => { const c = hex2rgb(h); return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; };
 // ============================================================
 //  Himmel, Tageszeit, Hintergrund-Parallaxe
 // ============================================================
@@ -718,44 +763,61 @@ const Sky = {
     return { top: mixHex(a[1], b[1], f), bot: mixHex(a[2], b[2], f), light: [lerp(a[3][0], b[3][0], f), lerp(a[3][1], b[3][1], f), lerp(a[3][2], b[3][2], f)] };
   },
   isNight(t) { return t < 0.22 || t > 0.79; },
-  layers: null, tintKey: '', tinted: [], stars: [], clouds: [],
+  layers: null, tintKey: '', tinted: [], stars: [], clouds: [], bio: null, bioV: 0,
+  // Farben der fernen Hügel und Wälder je Gebiet, weich überblendet
+  BCOL: { 1: ['#6a84aa', '#5a8048', '#34502a'], 2: ['#8a6f8a', '#8a5a34', '#4a2c1c'], 3: ['#8aa4c8', '#5a7c8c', '#2c4a58'], 4: ['#5a6a70', '#42543c', '#26301e'], 6: ['#c0a080', '#b08a50', '#7a5a30'], 7: ['#8a7aaa', '#a87090', '#54344a'], 8: ['#3a5a8a', '#1f6a70', '#123a44'] },
+  tickBio(b) {
+    const t = this.BCOL[b] || this.layers.map(L => L[3]); if (!this.bio) this.bio = t.slice();
+    if (this.bio.every((c, i) => c === t[i])) return;
+    this.bio = this.bio.map((c, i) => { const n = mixHex(c, t[i], 0.12); return n === c ? t[i] : n; }); this.bioV++;
+  },
   init() {
     const LW = 640;
     const mk = (h, fn) => { const [c, g] = mkCanvas(LW, h); g.fillStyle = '#fff'; fn(g, h); return c; };
     const R = mulberry32(4242);
-    const far = mk(130, (g, h) => {
+    // Graustufen: beim Einfärben bleiben Licht und Schatten erhalten
+    const G2 = v => { v = Math.round(clamp(v, 0, 1) * 255); return 'rgb(' + v + ',' + v + ',' + v + ')'; };
+    const TAU = Math.PI * 2;
+    const far = mk(150, (g, h) => {
+      const top = x => { const p = ((x % LW) + LW) % LW / LW * TAU; return h - 52 - (Math.sin(p * 2) * 18 + Math.sin(p * 5 + 1) * 12 + Math.abs(Math.sin(p * 3.5 + 2)) * 40 + Math.sin(p * 23) * 2.2 + Math.sin(p * 41 + 1) * 1.3); };
       for (let x = 0; x < LW; x++) {
-        const p = x / LW * Math.PI * 2;
-        const y = h - 50 - (Math.sin(p * 2) * 18 + Math.sin(p * 5 + 1) * 12 + Math.abs(Math.sin(p * 3.5 + 2)) * 35);
-        g.fillRect(x, Math.round(y), 1, h);
+        const t = top(x), sl = top(x + 3) - top(x - 3), lit = clamp(0.86 - sl * 0.028, 0.7, 0.97);
+        for (let y = Math.round(t); y < h; y++) {
+          const d = y - t, n = hash2(x >> 1, y >> 2, 31), rib = Math.sin(x * 0.35 + d * 0.22 + Math.sin(x * 0.07) * 3) > 0.55 ? -0.05 : 0;
+          const cap = t < h - 84 && d < 7 + Math.sin(x * 0.9) * 3 + n * 3;
+          g.fillStyle = G2(cap ? 1 : lit + rib + (n - 0.5) * 0.035 - Math.min(0.08, d * 0.0012)); g.fillRect(x, y, 1, 1);
+        }
       }
     });
-    const mid = mk(110, (g, h) => {
-      for (let x = 0; x < LW; x++) { const p = x / LW * Math.PI * 2; const y = h - 34 - (Math.sin(p * 3) * 9 + Math.sin(p * 7 + 2) * 5); g.fillRect(x, Math.round(y), 1, h); }
-      for (let k = 0; k < 70; k++) {
-        const tx = Math.floor(R() * LW), p = tx / LW * Math.PI * 2, base = h - 34 - (Math.sin(p * 3) * 9 + Math.sin(p * 7 + 2) * 5);
-        const th = 10 + R() * 12;
-        if (R() < 0.5) { for (let y = 0; y < th; y++) { const w = Math.floor(y / 2.2); g.fillRect(tx - w, Math.round(base - th + y), w * 2 + 1, 1); } }
-        else { const rr = 4 + R() * 4; for (let dy = -rr; dy <= rr; dy++) { const w = Math.round(Math.sqrt(rr * rr - dy * dy)); g.fillRect(tx - w, Math.round(base - th + dy), w * 2, 1); } g.fillRect(tx, Math.round(base - th), 2, th); }
-      }
+    const crown = (g, cx, cy, rr, sq) => { for (let dy = -rr; dy <= rr; dy++) { const w = Math.round(Math.sqrt(Math.max(0, rr * rr - dy * dy)) * (sq || 1)); for (let dx = -w; dx < w; dx++) { const l = 0.8 - (dx * 0.5 + dy) / rr * 0.16 + (hash2(Math.round(cx + dx) >> 1, Math.round(cy + dy) >> 1, 8) - 0.5) * 0.16; g.fillStyle = G2(l); g.fillRect(((Math.round(cx + dx) % LW) + LW) % LW, Math.round(cy + dy), 1, 1); } } };
+    const pine = (g, tx, base, th) => { for (let y = 0; y < th; y++) { const w = Math.floor((y % 7) / 1.7 + y / 3.6); for (let dx = -w; dx <= w; dx++) { g.fillStyle = G2(0.8 - dx / (w + 1) * 0.14 - (y % 7 === 6 ? 0.12 : 0)); g.fillRect((tx + dx + LW) % LW, Math.round(base - th + y), 1, 1); } } };
+    const mid = mk(120, (g, h) => {
+      const base = x => { const p = x / LW * TAU; return h - 36 - (Math.sin(p * 3) * 9 + Math.sin(p * 7 + 2) * 5); };
+      for (let k = 0; k < 120; k++) { const tx = Math.floor(R() * LW); if (R() < 0.55) pine(g, tx, base(tx) + 3, 13 + R() * 15); else { const rr = 4 + R() * 5, y = base(tx) - rr - 3; g.fillStyle = G2(0.6); g.fillRect(tx, Math.round(y), 2, rr + 8); crown(g, tx, y, rr); } }
+      for (let x = 0; x < LW; x++) for (let y = Math.round(base(x)); y < h; y++) { g.fillStyle = G2(0.9 - Math.min(0.2, (y - base(x)) * 0.007) + (hash2(x >> 1, y >> 1, 4) - 0.5) * 0.05); g.fillRect(x, y, 1, 1); }
     });
-    const near = mk(120, (g, h) => {
-      for (let x = 0; x < LW; x++) { const p = x / LW * Math.PI * 2; const y = h - 22 - (Math.sin(p * 2 + 1) * 6 + Math.sin(p * 9) * 2); g.fillRect(x, Math.round(y), 1, h); }
-      for (let k = 0; k < 26; k++) {
-        const tx = Math.floor(R() * LW), base = h - 22, th = 30 + R() * 40;
-        g.fillRect(tx, Math.round(base - th), 3, th);
-        const rr = 8 + R() * 8;
-        for (let b = 0; b < 3; b++) { const ox = (R() - 0.5) * rr, oy = (R() - 0.5) * rr * 0.6; for (let dy = -rr; dy <= rr; dy++) { const w = Math.round(Math.sqrt(rr * rr - dy * dy) * 1.1); g.fillRect(Math.round(tx + ox - w), Math.round(base - th + oy + dy), w * 2, 1); } }
+    const near = mk(130, (g, h) => {
+      const base = x => { const p = x / LW * TAU; return h - 24 - (Math.sin(p * 2 + 1) * 6 + Math.sin(p * 9) * 2); };
+      for (let k = 0; k < 24; k++) {
+        const tx = Math.floor(R() * LW), th = 34 + R() * 40, by = base(tx) + 3;
+        if (R() < 0.3) { pine(g, tx, by, th + 8); continue; }
+        for (let y = 0; y < th; y++) for (let i = 0; i < 4; i++) { g.fillStyle = G2(0.62 - i * 0.06); g.fillRect((tx + i) % LW, Math.round(by - th + y), 1, 1); }
+        const rr = 9 + R() * 8; for (let q = 0; q < 4; q++) crown(g, tx + (q - 1.5) * rr * 0.65, by - th + (q % 2 ? -rr * 0.35 : rr * 0.2), rr * 0.8, 1.15);
       }
+      for (let x = 0; x < LW; x++) { const b0 = base(x), tuft = hash2(x, 3, 5) < 0.3 ? 3 : hash2(x, 3, 6) < 0.4 ? 1 : 0; for (let y = Math.round(b0) - tuft; y < h; y++) { g.fillStyle = G2(0.92 - Math.min(0.3, (y - b0) * 0.012) + (hash2(x >> 1, y >> 1, 9) - 0.5) * 0.06); g.fillRect(x, y, 1, 1); } }
     });
     this.layers = [[far, 0.08, 0.5, '#5a6f9a', 0.55], [mid, 0.2, 0.58, '#38604a', 0.62], [near, 0.38, 0.66, '#20402c', 0.8]];
     for (let i = 0; i < 140; i++) this.stars.push([R(), R() * 0.7, R() < 0.15 ? 2 : 1, R() * 6]);
-    for (let i = 0; i < 8; i++) {
-      const w = 30 + Math.floor(R() * 40), hh = 10 + Math.floor(R() * 8);
-      const [c, g] = mkCanvas(w, hh);
-      for (let b = 0; b < 5; b++) { const rr = 3 + R() * hh * 0.45, ox = rr + R() * (w - rr * 2), oy = hh - rr; g.fillStyle = '#fff'; for (let dy = -rr; dy <= rr; dy++) { const ww = Math.round(Math.sqrt(rr * rr - dy * dy)); g.fillRect(Math.round(ox - ww), Math.round(oy + dy), ww * 2, 1); } }
-      g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(160,180,210,0.6)'; g.fillRect(0, hh - 3, w, 3);
-      this.clouds.push([c, R() * 2400, 10 + R() * 70, 0.04 + R() * 0.05]);
+    // Wolken: Ballen mit hellem Rücken und schattiger Unterseite
+    for (let i = 0; i < 13; i++) {
+      const w = 46 + Math.floor(R() * 90), hh = Math.round(w * (0.26 + R() * 0.1)), [c, g] = mkCanvas(w, hh), n = 6 + Math.round(w / 12), bl = [];
+      for (let q = 0; q < n; q++) { const u = (q + 0.5) / n, rr = (0.22 + Math.sin(u * Math.PI) * 0.36 * (0.65 + R() * 0.5)) * hh; bl.push([rr + u * (w - rr * 2), hh - rr * 0.75 - R() * hh * 0.16, rr]); }
+      for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+        let e = -9; for (const q of bl) { const z = 1 - Math.hypot(x - q[0], (y - q[1]) * 1.05) / q[2]; if (z > e) e = z; }
+        if (e < 0 || (e < 0.1 && (x + y) % 2)) continue;
+        const l = 1 - y / hh + (hash2(x >> 1, y >> 1, i) - 0.5) * 0.14; g.fillStyle = l > 0.55 ? '#ffffff' : l > 0.3 ? '#eaf1fa' : l > 0.14 ? '#cfdcee' : '#b2c4de'; g.fillRect(x, y, 1, 1);
+      }
+      this.clouds.push([c, R() * 2400, 4 + R() * 105, 0.02 + (i % 3) * 0.02 + R() * 0.02]);
     }
   },
   draw(camX, camY, t, frame, surfRef) {
@@ -784,6 +846,8 @@ const Sky = {
     };
     if (t > 0.22 && t < 0.8) body((t - 0.22) / 0.58, 9, '#ffe9a0', 'rgba(255,220,140,0.25)');
     else { const p = ((t + 0.2) % 1) / 0.42; if (p >= 0 && p <= 1) body(p, 7, '#e8ecf8', 'rgba(200,210,255,0.15)', true); }
+    // Lichthof um Sonne und Mond
+    { const day = t > 0.22 && t < 0.8, p = day ? (t - 0.22) / 0.58 : ((t + 0.2) % 1) / 0.42; if (p >= 0 && p <= 1) { const x = lerp(-20, VW + 20, p), y = horizonY - Math.sin(p * Math.PI) * VH * 0.5, r = day ? 150 : 70; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true; ctx.globalAlpha = day ? 0.55 : 0.35; ctx.drawImage(Wild.glow(day ? (Math.abs(t - 0.5) > 0.2 ? '255,150,80' : '255,225,150') : '150,170,230'), x - r, y - r, r * 2, r * 2); ctx.restore(); ctx.imageSmoothingEnabled = false; } }
     // Wolken
     for (const c of this.clouds) {
       const cw = 2400;
@@ -794,13 +858,14 @@ const Sky = {
       ctx.globalAlpha = 1;
     }
     // Parallax-Schichten (eingefärbt nach Tageszeit)
-    const key = Math.round(t * 300);
+    const key = Math.round(t * 300) + '|' + this.bioV;
     if (key !== this.tintKey) {
       this.tintKey = key;
       const lum = (s.light[0] + s.light[1] + s.light[2]) / 3;
-      this.tinted = this.layers.map(L => {
-        const col = mixHex(shade(L[3], 0.35 + lum * 0.65), s.bot, 1 - L[4]);
-        return [tintCanvas(L[0], col), col];
+      this.tinted = this.layers.map((L, i) => {
+        const col = mixHex(shade(this.bio ? this.bio[i] : L[3], 0.35 + lum * 0.65), s.bot, 1 - L[4]);
+        const [c, g] = mkCanvas(L[0].width, L[0].height); g.drawImage(L[0], 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = mixHex(col, '#ffffff', 0.12); g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'destination-in'; g.drawImage(L[0], 0, 0);
+        return [c, shade(col, 0.78)];
       });
     }
     this.layers.forEach((L, i) => {
@@ -810,6 +875,8 @@ const Sky = {
       let x = -(((camX * L[1]) % img.width) + img.width) % img.width;
       for (; x < VW; x += img.width) ctx.drawImage(img, Math.round(x), y);
       if (y + img.height < VH) { ctx.fillStyle = col; ctx.fillRect(0, y + img.height, VW, VH - y - img.height); }
+      // Dunst zwischen den Schichten gibt Tiefe
+      const fg = ctx.createLinearGradient(0, y + 20, 0, y + img.height); fg.addColorStop(0, hexA(s.bot, 0)); fg.addColorStop(1, hexA(s.bot, [0.45, 0.34, 0.2][i])); ctx.fillStyle = fg; ctx.fillRect(0, y + 20, VW, VH - y - 20);
     });
   },
 };

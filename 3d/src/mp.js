@@ -10,7 +10,7 @@ import { buildWoodpecker } from './models.js';
 import { playerVisual, deathChat } from './player.js';
 
 export const MP_PORT = 24680;
-const PROTO = 2;
+const PROTO = 3;
 
 export const MP = {
   ws: null, on: false, isHost: false, id: 0, peers: new Map(), chat: [], ips: [], port: MP_PORT,

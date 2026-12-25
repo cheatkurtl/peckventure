@@ -8,7 +8,7 @@
 // ============================================================
 import { MP } from './mp.js';
 import { G } from './state.js';
-import { Net, spawnEnemy, removeEnemy, hurtEnemy, spawnDrop, ETYPES } from './enemies.js';
+import { Net, spawnEnemy, removeEnemy, hurtEnemy, spawnDrop, ETYPES, creditKill } from './enemies.js';
 import { hurtPlayer } from './player.js';
 import { stat } from './state.js';
 
@@ -19,7 +19,7 @@ const findNet = (id, remote) => G.enemies.find(e => e.netId === id && !!e.remote
 export const AnimalSync = {
   init() {
     Net.hit = (e, dmg, src, light) => { if (MP.on) MP.send({ t: 'ahit', id: e.netId, dmg, light: !!light, x: src ? src.x : e.x, z: src ? src.z : e.z }); };
-    Net.loot = (e, l) => { if (MP.on) MP.send({ t: 'aloot', to: e.killer, k: e.type, l, x: +e.x.toFixed(2), y: +(e.y + 0.3).toFixed(2), z: +e.z.toFixed(2) }); };
+    Net.loot = (e, l) => { if (MP.on) MP.send({ t: 'aloot', to: e.killer, k: e.type, el: e.elite ? 1 : 0, l, x: +e.x.toFixed(2), y: +(e.y + 0.3).toFixed(2), z: +e.z.toFixed(2) }); };
     Net.targets = () => { const a = []; if (MP.on) for (const p of MP.peers.values()) if (p.P && p.P.model && p.P.model.root.visible) { p.P.peerId = p.id; a.push(p.P); } return a; };
     Net.hurtPeer = (T, e) => { MP.send({ t: 'phurt', to: T.peerId, dmg: e.dmg, x: +e.x.toFixed(2), z: +e.z.toFixed(2), n: e.n }); };
     Net.gone = e => { if (MP.on) MP.send({ t: 'agone', id: e.netId }); };
@@ -52,7 +52,7 @@ export const AnimalSync = {
       for (const [id, n] of m.l) if (typeof id === 'string' && n > 0 && n < 100) spawnDrop(id, n, +m.x, +m.y, +m.z);
       const d = ETYPES[m.k];
       if (d && d.passive) stat('animal_' + m.k);
-      else if (d) { G.kills++; stat('kill_' + m.k); if (m.k === 'goldbeetle') stat('gold'); }
+      else if (d) { G.kills++; creditKill(m.k, !!m.el); stat('kill_' + m.k); if (m.k === 'goldbeetle') stat('gold'); }
     };
     H.phurt = m => {
       if (m.to !== MP.id || !G.P) return;
@@ -68,7 +68,7 @@ export const AnimalSync = {
     sendT = 0;
     if (!own.length) return;
     const l = [];
-    for (const e of own) l.push(e.netId, TYPES.indexOf(e.type), +e.x.toFixed(2), +e.y.toFixed(2), +e.z.toFixed(2), +e.yaw.toFixed(2), (e.curl ? 1 : 0) | (e.dive > 0 ? 2 : 0));
+    for (const e of own) l.push(e.netId, TYPES.indexOf(e.type), +e.x.toFixed(2), +e.y.toFixed(2), +e.z.toFixed(2), +e.yaw.toFixed(2), (e.curl ? 1 : 0) | (e.dive > 0 ? 2 : 0) | (e.elite ? 4 : 0));
     MP.send({ t: 'an', l });
   },
 };

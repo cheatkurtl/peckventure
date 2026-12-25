@@ -22,23 +22,23 @@ function client() {
 (async () => {
   try {
     let a = await client(); a.j({ t: 'ping' });
-    let m = await a.next('pong'); ok(m.open === false && m.proto === 2, 'ping ohne Host: ' + JSON.stringify(m));
+    let m = await a.next('pong'); ok(m.open === false && m.proto === 3, 'ping ohne Host: ' + JSON.stringify(m));
     await a.closedP;
 
-    a = await client(); a.j({ t: 'hello', proto: 2, name: 'Gast', host: false });
+    a = await client(); a.j({ t: 'hello', proto: 3, name: 'Gast', host: false });
     m = await a.next('error'); ok(/keine Welt/.test(m.msg), 'Beitritt ohne Host abgelehnt');
 
     a = await client(); a.j({ t: 'hello', proto: 99, name: 'Alt', host: true });
     m = await a.next('error'); ok(/Version/.test(m.msg), 'falsche Version abgelehnt');
 
-    const host = await client(); host.j({ t: 'hello', proto: 2, name: 'Höst', host: true });
+    const host = await client(); host.j({ t: 'hello', proto: 3, name: 'Höst', host: true });
     m = await host.next('welcome'); ok(m.host === true && m.id > 0, 'Host begrüßt');
     const hostId = m.id;
 
     a = await client(); a.j({ t: 'ping' });
     m = await a.next('pong'); ok(m.open === true && m.name === 'Höst' && m.players === 1, 'ping mit Host: ' + JSON.stringify(m));
 
-    const g = await client(); g.j({ t: 'hello', proto: 2, name: 'Gäste-Specht', host: false });
+    const g = await client(); g.j({ t: 'hello', proto: 3, name: 'Gäste-Specht', host: false });
     m = await g.next('welcome'); ok(m.host === false, 'Gast begrüßt');
     const gid = m.id;
     m = await host.next('need-world'); ok(m.id === gid && m.name === 'Gäste-Specht', 'Host soll Welt schicken');
@@ -61,7 +61,7 @@ function client() {
     g.close();
     m = await host.next('left'); ok(m.id === gid, 'Host erfährt vom Verlassen');
 
-    const g2 = await client(); g2.j({ t: 'hello', proto: 2, name: 'Zwei', host: false });
+    const g2 = await client(); g2.j({ t: 'hello', proto: 3, name: 'Zwei', host: false });
     await g2.next('welcome'); m = await host.next('need-world');
     host.j({ t: 'world', to: m.id, world: 'xx', meta: {} }); await g2.next('world');
     host.close();

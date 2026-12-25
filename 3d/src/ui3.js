@@ -2,12 +2,12 @@
 //  PECKVENTURE 3D – Oberfläche (Pixel-Overlay im Stil der 2D-Version)
 // ============================================================
 /* global ctx, VW, VH, text, textW, wrapText, mouse, keys, kp, clamp, Snd, IT, T, RECIPES, UPG, BEAKS, ARMORS, WINGS,
-   spriteFromMap, mixHex */
+   spriteFromMap, mixHex, Prog */
 import * as THREE from 'three';
 import { G, addItem, canAdd, countItem, removeItem, toast, stat } from './state.js';
 import { icon } from './icons.js';
-import { World, WY, BIOMES, SEA } from './world.js';
-import { SOLID, RT, OPAQ, CAMPFIRE } from './blocks.js';
+import { World, WY, BIOMES, SEA, STRUCT } from './world.js';
+import { SOLID, RT, OPAQ, CAMPFIRE, SHRINE } from './blocks.js';
 import { BOSS_INFO } from './bosses.js';
 import { TRADES, NPC, spawnDrop } from './enemies.js';
 import { R } from './render.js';
@@ -16,11 +16,11 @@ import { MP } from './mp.js';
 import { allItems } from './sandbox.js';
 
 // Farben der Kartenzeichen und Gelände-Legende (Gelände = Farben der Blöcke von oben)
-const MAPCOL = { me: '#ff3a3a', peer: '#7aff8a', sleep: '#ffd76a', kuno: '#7fa8e0', room: '#c9a26a', boss: '#ff8a00' };
+const MAPCOL = { me: '#ff3a3a', peer: '#7aff8a', sleep: '#ffd76a', kuno: '#7fa8e0', room: '#c9a26a', boss: '#ff8a00', struct: '#e08aff' };
 const LEGEND_TERRAIN = [
   ['#5fa83a', 'Wiese'], ['#3f8a2e', 'Laubwald'], ['#8cc04a', 'Birkenhain'], ['#d8742a', 'Herbstwald'],
   ['#2b5e48', 'Nadelwald'], ['#4f7a3a', 'Moor'], ['#e8f0f8', 'Schnee'], ['#6d6f78', 'Fels'],
-  ['#d8c88a', 'Sand'], ['#3a78c0', 'Wasser'],
+  ['#d8c88a', 'Sand'], ['#f0a0c0', 'Kirschhain'], ['#3ac8b8', 'Leuchtwald'], ['#3a78c0', 'Wasser'],
 ];
 
 export const COL = {
@@ -52,6 +52,7 @@ export function questsUpdate(P) {
     for (const [id, n] of q.r) { const left = addItem(P.inv, id, n); if (left) spawnDrop(id, left, P.x, P.y + 0.5, P.z); }
     Snd.play('lvl');
     toast('Aufgabe erledigt: ' + q.t + (q.r.length ? '  (+' + q.r.map(([id, n]) => n + ' ' + IT[id].n).join(', ') + ')' : ''), COL.gold);
+    Prog.gain(35 + G.quest * 12);
     G.quest++; G.questFlash = 90;
   }
 }
@@ -75,6 +76,14 @@ export const ACH3 = [
   { id: 'owl', n: 'Lichtbringer', d: 'Besiege Nachtschwinge.', ok: () => G.bosses.owl },
   { id: 'worm', n: 'Wurmfänger', d: 'Besiege den Erdwurm-Koloss.', ok: () => G.bosses.worm },
   { id: 'hawk', n: 'Herr der Lüfte', d: 'Besiege den Habichtkönig.', ok: () => G.bosses.hawk },
+  { id: 'slam', n: 'Fallbeil', d: 'Triff 25 Mal mit dem Sturzflug.', ok: s => s.slams >= 25 },
+  { id: 'dodge', n: 'Nicht erwischt', d: 'Weiche 20 Treffern mit der Rolle aus.', ok: s => s.dodged >= 20 },
+  { id: 'elite', n: 'Alphajäger', d: 'Besiege 5 Alpha-Tiere.', ok: s => s.elites >= 5 },
+  { id: 'trial', n: 'Geprüft', d: 'Bestehe 3 Prüfungen am Trommelstein.', ok: s => s.trials >= 3 },
+  { id: 'explore', n: 'Weltenbummler', d: 'Entdecke 10 Bauwerke.', ok: s => s.structs >= 10 },
+  { id: 'biomes', n: 'Alle Lüfte', d: 'Besuche alle neun Gebiete.', ok: s => s.prog && s.prog.found && [0, 1, 2, 3, 4, 5, 6, 7, 8].every(b => s.prog.found['b' + b]) },
+  { id: 'lvl10', n: 'Trommler', d: 'Erreiche Stufe 10.', ok: s => s.prog && s.prog.lvl >= 10 },
+  { id: 'lvl25', n: 'Altmeister', d: 'Erreiche Stufe 25.', ok: s => s.prog && s.prog.lvl >= 25 },
   { id: 'star', n: 'Sternschnabel', d: 'Stelle den Sternschnabel her.', ok: () => G.P && G.P.beak >= 4 },
 ];
 export const Ach = {
@@ -201,7 +210,7 @@ export const UI = {
     const wing = WINGS[P.wings], bw = 60;
     ctx.fillStyle = COL.wood0; ctx.fillRect(15, hy, bw + 2, 6);
     ctx.fillStyle = '#2a1a10'; ctx.fillRect(16, hy + 1, bw, 4);
-    const f = P.sta / wing.sta;
+    const f = Math.min(1, P.sta / Prog.sta(wing.sta));
     ctx.fillStyle = f < 0.25 ? '#e8702a' : f < 0.5 ? '#e8c84a' : '#9ee07a';
     ctx.fillRect(16, hy + 1, Math.round(bw * f), 4);
     ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(16, hy + 1, Math.round(bw * f), 1);
@@ -231,6 +240,8 @@ export const UI = {
     };
     ab(5, 'Q', P.tongueCd, 30, 'Zunge');
     ab(56, 'F', P.drumCd, 300, 'Trommeln', !!P.cling);
+    ab(127, 'R', P.dashCd || 0, 34, 'Rolle');
+    ab(177, 'C', 0, 1, 'Sturz', !P.onGround && !P.cling);
     if (!this.inv) this.drawQuest(5, hy + 30);
     }
 
@@ -258,6 +269,7 @@ export const UI = {
       }
       // Kuno-Hinweis
       if (NPC.near(P)) text('[E] Mit Kuno handeln', cx, cy + 30, COL.gold, 1, 1, '#000');
+      if (tg && tg.kind === 'block' && tg.id === SHRINE && !G.trial) text('Rechtsklick: Prüfung beginnen', cx, cy + 30, COL.gold, 1, 1, '#000');
       if (tg && tg.kind === 'block' && tg.id === 26) text('Rechtsklick: ' + (isNightT() ? 'schlafen' : 'Schlafplatz wählen'), cx, cy + 30, COL.gold, 1, 1, '#000');
     }
 
@@ -273,8 +285,10 @@ export const UI = {
       text((i + 1) % 10, x + 2, y0 + 2, i === P.sel ? COL.gold : 'rgba(243,227,195,0.5)', 1, 0, false);
     }
     if (P.sel !== this.lastSel) { this.lastSel = P.sel; this.selNameT = 90; }
-    if (this.selNameT > 0 && P.inv[P.sel]) { this.selNameT--; ctx.globalAlpha = Math.min(1, this.selNameT / 30); text(IT[P.inv[P.sel].id].n, VW / 2, y0 - 10, COL.gold, 1, 1); ctx.globalAlpha = 1; }
+    if (this.selNameT > 0 && P.inv[P.sel]) { this.selNameT--; ctx.globalAlpha = Math.min(1, this.selNameT / 30); text(IT[P.inv[P.sel].id].n, VW / 2, y0 - 21, COL.gold, 1, 1); ctx.globalAlpha = 1; }
 
+    if (G.mode !== 'creative') Prog.hud(x0, y0 - 8, w);
+    if (G.trial) { const q = G.trial; text('Prüfung · ' + (q.t > 0 ? (q.wave >= 3 ? 'geschafft!' : 'Welle ' + (q.wave + 1) + ' beginnt') : 'Welle ' + q.wave + ' von 3 · noch ' + (q.left || 0)), VW / 2, 14, '#ffb04a', 1, 1, '#000'); }
     if (!this.debug) this.drawMinimap(P);
     // Bossleiste
     if (G.boss && G.boss.alive) {
@@ -286,7 +300,7 @@ export const UI = {
       ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(bx, by + 9, Math.round(bw2 * Math.max(0, b.hp / b.maxhp)), 1);
     }
     // Meldungen
-    let ty = VH - 46;
+    let ty = VH - 58;
     for (const t of G.toasts) {
       ctx.globalAlpha = Math.min(1, t.t / 30);
       const lines = wrapText(t.s, Math.min(300, VW - 40));
@@ -439,6 +453,7 @@ export const UI = {
     this.mapBlit(cxm - w / 2 / z, czm - h / 2 / z, w / z, h / z, pad + w / 2 - (w / 2), pad + h / 2 - (h / 2), z);
     const mark = (x, y, col, s) => { ctx.fillStyle = '#000'; ctx.fillRect(Math.round(ox + x * z) - s - 1, Math.round(oy + y * z) - s - 1, s * 2 + 3, s * 2 + 3); ctx.fillStyle = col; ctx.fillRect(Math.round(ox + x * z) - s, Math.round(oy + y * z) - s, s * 2 + 1, s * 2 + 1); };
     for (const r of World.rooms || []) mark(r[0] + r[3] / 2, r[2] + r[4] / 2, MAPCOL.room, 1);
+    for (const k in Prog.S.found) if (k[0] === 's') { const [, ty, sx, sz] = k.split(':'); mark(+sx, +sz, MAPCOL.struct, 1); if (z > 0.7) text(STRUCT[ty] || '', Math.round(ox + sx * z), Math.round(oy + sz * z) + 5, '#f0c8ff', 1, 1, '#000'); }
     mark(P.spawn[0], P.spawn[2], MAPCOL.sleep, 1);
     if (NPC.k) mark(NPC.k.x, NPC.k.z, MAPCOL.kuno, 1);
     if (G.boss && G.boss.alive) { const c = G.boss.center(); mark(c[0], c[2], MAPCOL.boss, 2); }
@@ -465,6 +480,7 @@ export const UI = {
     row(MAPCOL.sleep, 'Schlafplatz', true);
     row(MAPCOL.kuno, 'Kuno (Händler)', true);
     row(MAPCOL.room, 'Nest-Versteck', true);
+    row(MAPCOL.struct, 'Entdecktes Bauwerk', true);
     if (G.boss && G.boss.alive) row(MAPCOL.boss, 'Boss', true);
     yy += 4; head('Gelände');
     for (const [c, l] of LEGEND_TERRAIN) row(c, l, false);
@@ -494,7 +510,7 @@ export const UI = {
       P[r.u] = r.t;
       const U = UPG[r.u][r.t];
       Snd.play('lvl'); toast('Neu: ' + U.n + '!', COL.gold);
-      if (r.u === 'wings') P.sta = U.sta;
+      if (r.u === 'wings') P.sta = Prog.sta(U.sta);
       hooks.rebuildModel();
     } else {
       G.stats['craft_' + r.o] = 1;
@@ -502,7 +518,7 @@ export const UI = {
       if (left) spawnDrop(r.o, left, P.x, P.y + 0.5, P.z);
       Snd.play('craft');
     }
-    stat('crafted');
+    stat('crafted'); Prog.event('craft');
   },
   recipeName(r) { return r.u ? UPG[r.u][r.t].n : IT[r.o].n; },
   recipeIcon(r) { return r.u ? 'upg_' + r.u + '_' + r.t : r.o; },
@@ -749,7 +765,7 @@ export const UI = {
       if (this.btn(x + w - 46, ry + 1, 38, 14, done ? 'Morgen' : 'Tausch', { disabled: !ok })) this.trade(P, tr);
     });
   },
-  blocking() { return this.inv || this.map || this.shop || this.chatOpen; },
+  blocking() { return this.inv || this.map || this.shop || this.chatOpen || Prog.open; },
 };
 export function isNightT() { return G.time < 0.22 || G.time > 0.79; }
 void ARMORS; void OPAQ; void mixHex; void kp;

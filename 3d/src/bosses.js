@@ -100,7 +100,7 @@ class Boss {
     for (const [id, n] of D) spawnDrop(id, n, c[0], c[1] + 0.5, c[2]);
     for (const e of G.enemies.slice()) if (e.minion) { G.scene.remove(e.model.root); G.enemies.splice(G.enemies.indexOf(e), 1); }
     titleCard(BOSS_INFO[this.kind].name, 'BESIEGT!', '#ffe08a');
-    stat('bossKills');
+    stat('bossKills'); Prog.gain(260); Prog.event('boss');
     if (this.kind === 'hawk') { G.won = true; setTimeout(() => { G.winShown = true; Snd.play('win'); }, 2400); }
     this.remove();
   }

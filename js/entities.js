@@ -96,7 +96,7 @@ function newPlayer() {
     cling: false, hp: 100, maxhp: 100, sta: 100, inv: new Array(40).fill(null), sel: 0,
     beak: 0, armor: 0, wings: 0, peckT: 0, peckCd: 0, placeCd: 0, iframes: 0, dead: false, respawnT: 0,
     flapT: 0, coyote: 0, tongue: null, tongueCd: 0, drumT: 0, drumCd: 0, eatCd: 0, hopT: 0, gliding: false,
-    spawnX: World.spawnX, spawnY: World.spawnY, failT: 0, stepAnim: 0,
+    spawnX: World.spawnX, spawnY: World.spawnY, failT: 0, stepAnim: 0, dashT: 0, dashCd: 0, dodge: 0, diving: false, air: 600,
   };
   addItem(P.inv, 'larve', 4); addItem(P.inv, 'fackel', 10);
   return P;
@@ -105,19 +105,34 @@ function newPlayer() {
 function playerUpdate(P) {
   if (P.dead) { if (--P.respawnT <= 0) respawn(P); return; }
   const L = keys.KeyA || keys.ArrowLeft, Rt = keys.KeyD || keys.ArrowRight, U = keys.KeyW || keys.ArrowUp, D = keys.KeyS || keys.ArrowDown;
-  const wing = WINGS[P.wings], beak = BEAKS[P.beak];
+  const wing0 = WINGS[P.wings], beak0 = BEAKS[P.beak];
+  const wing = { sta: Prog.sta(wing0.sta), flap: wing0.flap, glide: wing0.glide * Prog.glide() }, beak = Object.assign({}, beak0, { dmg: Math.round(beak0.dmg * Prog.dmg()), rate: Prog.rate(beak0.rate) });
   const cx = P.x + P.w / 2, cy = P.y + P.h / 2;
   const mx = mouse.x + Game.camX, my = mouse.y + Game.camY;
   const uiBlock = UI.mouseBlocked();
   const onTrunk = T[World.get(Math.floor(cx / TS), Math.floor(cy / TS))].climb;
   const wasGround = P.onGround, prevVy = P.vy;
   P.sta = Math.min(wing.sta, P.sta);
-  ['peckCd', 'peckT', 'placeCd', 'iframes', 'flapT', 'tongueCd', 'drumCd', 'eatCd', 'failT'].forEach(k => { if (P[k] > 0) P[k]--; });
+  ['peckCd', 'peckT', 'placeCd', 'iframes', 'flapT', 'tongueCd', 'drumCd', 'eatCd', 'failT', 'dashCd', 'dodge'].forEach(k => { if (P[k] > 0) P[k]--; });
   if (P.stepAnim > 0) P.stepAnim = Math.max(0, P.stepAnim - 1.5);
 
   // ---- Bewegung ----
+  // Ausweichrolle (R) und Sturzflug (C)
+  const swim = Wild.inWater(cx, cy);
+  if (swim !== !!P.swim) { if (Math.abs(P.vy) > 0.8) { Snd.play('splash'); for (let i = 0; i < 10; i++) part(cx + rnd(-4, 4), P.y + (swim ? 4 : 10), rnd(-1.2, 1.2), rnd(-2.6, -0.8), '#bfe4ff', irnd(16, 30)); } P.swim = swim; if (swim) P.diving = false; }
+  if (kp.KeyR && !uiBlock && !P.cling && P.drumT <= 0 && !(P.dashCd > 0)) {
+    const cost = Prog.dashCost();
+    if (P.sta >= cost) { P.sta -= cost; P.dashT = 11; P.dodge = 20; P.dashCd = 34; P.diving = false; if (L || Rt) P.face = Rt ? 1 : -1; P.dashDir = P.face; Snd.play('dash'); Ach.stat('dashes'); burst(cx, P.y + P.h, '#f4f1e8', 6, 1); }
+    else if (P.failT <= 0) { P.failT = 30; Snd.play('fail'); floatText(cx, P.y - 4, 'Außer Atem!', '#ffb070'); }
+  }
+  if (kp.KeyC && !uiBlock && !P.onGround && !P.cling && !swim && !P.diving && P.drumT <= 0) { P.diving = true; P.diveY = P.y; P.dashT = 0; P.vy = Math.max(P.vy, 3.5); Snd.play('dive'); }
+  // Luft unter Wasser
+  if (P.air == null) P.air = 600;
+  if (Wild.inWater(cx, P.y + 2)) { P.air--; if (Game.frame % 40 === 0) part(cx + P.face * 4, P.y, 0, -0.5, '#cfeaff', 40, { grav: -0.01 }); if (P.air <= 0) { P.air = 60; hurtPlayer(P, 8, cx); toast('Du brauchst Luft! Schwimm nach oben.', '#9ad0ff'); } }
+  else P.air = Math.min(600, P.air + 8);
+
   if (P.cling && !onTrunk) P.cling = false;
-  if (!P.cling && onTrunk && (U || (D && !P.onGround)) && P.drumT <= 0) { P.cling = true; P.vx = 0; P.vy = 0; Game.stats.climbed = 1; }
+  if (!P.cling && onTrunk && !P.diving && !(P.dashT > 0) && (U || (D && !P.onGround)) && P.drumT <= 0) { P.cling = true; P.vx = 0; P.vy = 0; Game.stats.climbed = 1; }
   if (P.drumT > 0) {
     P.vx = 0; P.vy = 0;
     P.drumT--;
@@ -136,18 +151,32 @@ function playerUpdate(P) {
     physMove(P, true);
     if (P.onGround && D) P.cling = false;
     if (P.cling && !T[World.get(Math.floor((P.x + P.w / 2) / TS), Math.floor((P.y + P.h / 2) / TS))].climb) P.cling = false;
+  } else if (P.swim) {
+    // Schwimmen: Leertaste/W hoch, S runter
+    const dir = (Rt ? 1 : 0) - (L ? 1 : 0), up = keys.Space || U; if (dir) P.face = dir;
+    P.gliding = false; P.coyote = 0;
+    P.vx += (dir * 1.15 * Prog.speed() - P.vx) * 0.12;
+    P.vy += up ? -0.16 : D ? 0.12 : 0.035; P.vy = clamp(P.vy * 0.95, -1.7, 1.5);
+    if (P.dashT > 0) { P.dashT--; P.vx = P.dashDir * 2.8; }
+    if (up && !Wild.inWater(cx, P.y + 1)) { P.vy = -3.5; if (P.flapT <= 0) { P.flapT = 14; Snd.play('splash'); } }
+    P.sta = Math.min(wing.sta, P.sta + 0.3);
+    physMove(P, D);
+    if (P.onGround && Math.abs(P.vx) > 0.3) P.hopT++; else P.hopT = 0;
   } else {
     const dir = (Rt ? 1 : 0) - (L ? 1 : 0);
-    P.gliding = !P.onGround && keys.Space && P.vy > 0 && P.flapT <= 0;
-    const max = P.gliding ? 2.3 : 1.55;
+    P.gliding = !P.diving && !P.onGround && keys.Space && P.vy > 0 && P.flapT <= 0;
+    const max = (P.gliding ? 2.3 * (2 - Prog.glide()) : 1.55) * Prog.speed();
     P.vx += (dir * max - P.vx) * (P.onGround ? 0.28 : 0.09);
     if (dir) P.face = dir;
     P.vy += 0.22;
     if (P.gliding) P.vy = Math.min(P.vy, wing.glide);
     P.vy = Math.min(P.vy, 5.5);
+    if (P.dashT > 0) { P.dashT--; P.vx = P.dashDir * (2.4 + P.dashT * 0.24); P.vy = Math.min(P.vy, 0.2); if (Game.frame % 2) part(cx - P.dashDir * 4, cy + rnd(-3, 3), 0, 0, '#ffffff', 14, { grav: 0 }); }
+    if (P.diving) { P.vy = Math.min((P.diveV = Math.max(P.diveV || 0, 4) + 0.45), 9); if (Game.frame % 2) part(cx + rnd(-4, 4), P.y, 0, -0.6, '#e8f4ff', 14, { grav: 0 }); } else P.diveV = 0;
     P.coyote = P.onGround ? 7 : P.coyote - 1;
-    if (kp.Space || (kp.KeyW && !onTrunk) || kp.ArrowUp && !onTrunk) {
-      if (P.coyote > 0) { P.vy = -4.1; P.coyote = 0; Snd.play('jump'); burst(cx, P.y + P.h, '#c9b8a0', 4, 0.8); }
+    if (P.diving) { /* im Sturzflug kein Flattern */ }
+    else if (kp.Space || (kp.KeyW && !onTrunk) || kp.ArrowUp && !onTrunk) {
+      if (P.coyote > 0) { P.vy = -4.1 * Prog.jump(); P.coyote = 0; Snd.play('jump'); burst(cx, P.y + P.h, '#c9b8a0', 4, 0.8); }
       else if (P.sta >= wing.flap) {
         P.vy = Math.min(P.vy * 0.3, -3.15); P.sta -= wing.flap; P.flapT = 14; Snd.play('flap');
         part(cx - P.face * 4, P.y + 6, -P.face * 0.6, 0.8, '#f4f1e8', 40, { kind: 'feather', grav: 0.02 });
@@ -155,7 +184,8 @@ function playerUpdate(P) {
     }
     if (P.onGround) P.sta = Math.min(wing.sta, P.sta + 0.9); else if (!P.gliding) P.sta = Math.min(wing.sta, P.sta + 0.08);
     physMove(P, D);
-    if (P.onGround && !wasGround && prevVy > 3) { burst(cx, P.y + P.h, '#c9b8a0', 6, 1); }
+    if (P.diving && P.onGround) { P.diving = false; Wild.slam(P, Math.max(0, P.y - P.diveY)); }
+    else if (P.onGround && !wasGround && prevVy > 3) { burst(cx, P.y + P.h, '#c9b8a0', 6, 1); }
     if (P.onGround && Math.abs(P.vx) > 0.3) P.hopT++; else P.hopT = 0;
   }
   if (P.y > WH * TS) { P.y = (WH - 8) * TS; }
@@ -168,14 +198,17 @@ function playerUpdate(P) {
     const hx = cx + P.face * 5;
     const ang = Math.atan2(my - headY, mx - hx);
     let hitSomething = false;
+    // vier Treffer in Folge: der vierte ist ein Wuchtpick
+    const heavy = (Game.frame - (P.hitF || 0) < 70 ? (P.hitN || 0) : 0) % 4 === 3, hd = heavy ? Math.round(beak.dmg * 1.8) : beak.dmg;
     for (let d = 4; d <= 26 && !hitSomething; d += 3) {
       const px = hx + Math.cos(ang) * d, py = headY + Math.sin(ang) * d;
-      for (const e of Game.enemies) if (px > e.x - 2 && px < e.x + e.w + 2 && py > e.y - 2 && py < e.y + e.h + 2) { hurtEnemy(e, beak.dmg, cx); hitSomething = true; break; }
-      if (!hitSomething && Game.boss && Bosses.hitTest(Game.boss, px, py)) { Bosses.hurt(Game.boss, beak.dmg, cx); hitSomething = true; }
+      for (const e of Game.enemies) if (px > e.x - 2 && px < e.x + e.w + 2 && py > e.y - 2 && py < e.y + e.h + 2) { hurtEnemy(e, hd, cx, heavy ? 3.4 : null); hitSomething = true; break; }
+      if (!hitSomething && Game.boss && Bosses.hitTest(Game.boss, px, py)) { Bosses.hurt(Game.boss, hd, cx); hitSomething = true; }
     }
+    if (hitSomething) { P.hitN = Game.frame - (P.hitF || 0) < 70 ? (P.hitN || 0) + 1 : 1; P.hitF = Game.frame; if (heavy) { Snd.play('crit'); shake(3); Wild.hitStop = 3; } }
     if (!hitSomething) {
       const tx = Math.floor(mx / TS), ty = Math.floor(my / TS);
-      if (dist(tx * TS + 4, ty * TS + 4, cx, cy) <= REACH && World.get(tx, ty) !== AIR) peckTile(tx, ty, beak);
+      if (dist(tx * TS + 4, ty * TS + 4, cx, cy) <= REACH && World.get(tx, ty) !== AIR && World.get(tx, ty) !== POOL) peckTile(tx, ty, beak);
       else Snd.play('peck');
     }
   }
@@ -190,6 +223,7 @@ function playerUpdate(P) {
       P.placeCd = 7;
     }
   }
+  { const tx = Math.floor(mx / TS), ty = Math.floor(my / TS); if (mouse.rp && !uiBlock && World.get(tx, ty) === SHRINEB && dist(tx * TS, ty * TS, cx, cy) < REACH + 10) { Wild.startTrial(tx, ty); mouse.rp = false; } }
   if (mouse.rp && !uiBlock && it && it.tile == null) useItem(P, slot, it);
   if (mouse.rp && !uiBlock) {
     const tx = Math.floor(mx / TS), ty = Math.floor(my / TS);
@@ -231,11 +265,11 @@ function tongueUpdate(P, hx, hy) {
     tg.len += 7;
     const x = tipX(), y = tipY();
     const tx = Math.floor(x / TS), ty = Math.floor(y / TS), id = World.get(tx, ty);
-    if (tg.len >= 64 || T[id].solid) tg.out = false;
+    if (tg.len >= 64 * Prog.tongue() || T[id].solid) tg.out = false;
     for (const d of Game.drops) if (!tg.grab && !d.held && dist(d.x + 3, d.y + 3, x, y) < 9) { tg.grab = d; d.held = true; tg.out = false; }
     for (const e of Game.enemies) if (!tg.hit && x > e.x - 3 && x < e.x + e.w + 3 && y > e.y - 3 && y < e.y + e.h + 3) {
       tg.hit = true; tg.out = false; Ach.stat('tongue');
-      hurtEnemy(e, Math.round(6 + BEAKS[P.beak].dmg * 0.35), P.x + P.w / 2, 1);
+      hurtEnemy(e, Math.round((6 + BEAKS[P.beak].dmg * 0.35) * Prog.tongueDmg()), P.x + P.w / 2, 1);
     }
     if (tg.out && T[id].climb) {
       tg.out = false;
@@ -254,9 +288,9 @@ function tongueUpdate(P, hx, hy) {
 }
 
 function drumShock(P) {
-  P.drumCd = 300;
+  P.drumCd = Prog.drumCd(300);
   const cx = P.x + P.w / 2, cy = P.y + P.h / 2;
-  const dmg = Math.round(14 + BEAKS[P.beak].dmg * 0.9);
+  const dmg = Math.round((14 + BEAKS[P.beak].dmg * 0.9) * Prog.drumDmg());
   Snd.play('boom'); shake(5);
   part(cx, cy, 0, 0, '#ffe9b0', 26, { kind: 'ring', r: 6, grow: 3.6, grav: 0 });
   part(cx, cy, 0, 0, '#f4f1e8', 20, { kind: 'ring', r: 2, grow: 2.6, grav: 0 });
@@ -276,7 +310,7 @@ function peckTile(tx, ty, beak) {
   if (t.tier > beak.tier) {
     Snd.play('clank');
     burst(x, y, '#ffe9b0', 3, 1.2, { life: 10 });
-    toast(t.tier >= 99 ? 'Urgestein ist unzerstörbar.' : (t.n + ': Zu hart! Du brauchst einen stärkeren Schnabel.'), '#ffb070');
+    toast(id === SHRINEB ? 'Rechtsklick weckt den Trommelstein.' : t.tier >= 99 ? 'Urgestein ist unzerstörbar.' : (t.n + ': Zu hart! Du brauchst einen stärkeren Schnabel.'), '#ffb070');
     return;
   }
   const i = World.idx(tx, ty), d = (World.dmg.get(i) || 0) + beak.pow;
@@ -293,7 +327,7 @@ function lootNest(x, y, deep) {
   for (const [id, a, b, p] of L) if (Math.random() < p) { spawnDrop(id, irnd(a, b), x, y); any = true; }
   if (!any) spawnDrop('larve', 1, x, y);
   floatText(x + 4, y - 4, 'Nest geplündert!', '#ffe08a');
-  Ach.stat('nests');
+  Ach.stat('nests'); Prog.gain(6); Prog.event('nest');
 }
 
 function dropForTile(id, tx, ty) {
@@ -301,6 +335,9 @@ function dropForTile(id, tx, ty) {
   if (!t.drop) return;
   if (t.drop === 'LOOT') { lootNest(x, y, ty > World.surfaceAt(tx) + 15); return; }
   if (t.leaf) { if (Math.random() < 0.3) spawnDrop('laub', 1, x, y); if (Math.random() < 0.03) spawnDrop('beere', 1, x, y); return; }
+  const ore = id === AMBER || id === IRON || id === CRYSTAL;
+  if (ore) { Prog.gain(id === AMBER ? 4 : id === IRON ? 6 : 9); Prog.event('ore', id); if (Prog.dbl(true)) spawnDrop(t.drop, 1, x, y); }
+  if (t.wood) Prog.event('wood');
   if (id === BUSH) { spawnDrop('beere', irnd(1, 3), x, y); return; }
   spawnDrop(t.drop, 1, x, y);
   if (t.wood) {
@@ -318,9 +355,11 @@ function breakTile(tx, ty, fell) {
   const x = tx * TS + 4, y = ty * TS + 4;
   for (let k = 0; k < 7; k++) part(x + rnd(-3, 3), y + rnd(-3, 3), rnd(-1.5, 1.5), rnd(-2.2, 0), t.map || '#7cc24a', irnd(18, 34));
   Snd.play(t.leaf || id === TALLGRASS || id === BUSH ? 'leaves' : 'break');
+  // Ranken und Tropfsteine fallen mit ihrer Decke
+  for (let y2 = ty + 1; T[World.get(tx, y2)].hang && y2 < ty + 12; y2++) { const h = World.get(tx, y2); World.set(tx, y2, AIR); part(tx * TS + 4, y2 * TS + 4, 0, 0.5, T[h].map, 30); if (h === STAL) break; }
   const above = World.get(tx, ty - 1);
   if (above && T[above].deco && above !== TORCH) breakTile(tx, ty - 1, false);
-  if (t.wood && fell) fellTree(tx, ty);
+  if (t.wood && fell && !(World.sites || []).some(s => s.t === 'riese' && Math.abs(s.x - tx) < 24)) fellTree(tx, ty);
 }
 
 function fellTree(tx, ty) {
@@ -343,7 +382,7 @@ function fellTree(tx, ty) {
     if (Math.random() < 0.35) part(x * TS + 4, y * TS + 4, rnd(-1, 1), rnd(-1, 0), T[id].map, irnd(30, 60), T[id].leaf ? { kind: 'leaf', grav: 0.03 } : {});
     for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1]]) push(x + dx, y + dy, wood);
   }
-  if (n > 3) { Snd.play('leaves'); shake(2); floatText(tx * TS, ty * TS - 10, 'Baum gefällt!', '#c9e88a'); }
+  if (n > 3) { Prog.event('fell'); Prog.gain(4); Snd.play('leaves'); shake(2); floatText(tx * TS, ty * TS - 10, 'Baum gefällt!', '#c9e88a'); }
 }
 
 function tryPlace(P, tx, ty, tile) {
@@ -351,7 +390,7 @@ function tryPlace(P, tx, ty, tile) {
   if (tx < 1 || ty < 1 || tx >= WW - 1 || ty >= WH - 1) return false;
   if (dist(tx * TS + 4, ty * TS + 4, cx, cy) > REACH) return false;
   const cur = World.get(tx, ty);
-  if (cur !== AIR && cur !== TALLGRASS) return false;
+  if (cur !== AIR && cur !== TALLGRASS && cur !== POOL && cur !== REED && cur !== CAVEFERN) return false;
   const t = T[tile];
   const r = { x: tx * TS, y: ty * TS, w: TS, h: TS };
   if (t.solid) {
@@ -364,7 +403,7 @@ function tryPlace(P, tx, ty, tile) {
   const supported = World.wall(tx, ty) || n.some(id => id !== AIR && id !== TALLGRASS);
   if (!supported) return false;
   World.set(tx, ty, tile);
-  Ach.stat('placed');
+  Ach.stat('placed'); Prog.event('place');
   Snd.play('place');
   if (tile === SLEEPNEST) { Game.stats.nest = 1; P.spawnX = tx; P.spawnY = ty - 1; toast('Schlafhöhle gebaut: Hier wachst du künftig auf.', '#ffe08a'); }
   return true;
@@ -375,7 +414,7 @@ function useItem(P, slot, it) {
   if (it.heal) {
     if (P.eatCd > 0) return;
     if (P.hp >= P.maxhp) { floatText(cx, P.y - 6, 'Satt!', '#c9b8a0'); return; }
-    const h = Math.min(it.heal, P.maxhp - P.hp);
+    const h = Math.round(Math.min(it.heal * Prog.food(), P.maxhp - P.hp)); Prog.event('eat');
     P.hp += h; P.eatCd = 40; Ach.stat('eaten');
     floatText(cx, P.y - 6, '+' + h, '#7cf07c');
     Snd.play('eat'); Snd.play('heal');
@@ -392,11 +431,12 @@ function useItem(P, slot, it) {
 
 function hurtPlayer(P, dmg, srcX) {
   if (P.iframes > 0 || P.dead || Game.won && false) return;
+  if (P.dodge > 0) { if (!(P.dodgeMsg > Game.frame)) { P.dodgeMsg = Game.frame + 40; floatText(P.x + P.w / 2, P.y - 6, 'Ausgewichen!', '#a8e8ff'); Ach.stat('dodged'); Prog.event('dodge'); } return; }
   const def = ARMORS[P.armor].def;
-  const d = Math.max(1, Math.round(dmg - def * 0.7));
+  const d = Math.max(1, Math.round((dmg - def * 0.7) * Prog.taken()));
   P.hp -= d; P.iframes = 45;
   P.vx = (P.x + P.w / 2 < srcX ? -1 : 1) * 2.6; P.vy = -2.4;
-  P.cling = false; P.drumT = 0;
+  P.cling = false; P.drumT = 0; P.diving = false; P.dashT = 0;
   floatText(P.x + P.w / 2, P.y - 4, '-' + d, '#ff5a4a', true);
   Snd.play('hurt'); shake(4);
   for (let i = 0; i < 4; i++) part(P.x + P.w / 2, P.y + 6, rnd(-1, 1), rnd(-1.5, 0), pick(['#1c1a22', '#f4f1e8', '#d33a2c']), 50, { kind: 'feather', grav: 0.02 });
@@ -414,7 +454,7 @@ function respawn(P) {
     if (World.get(sx, sy + 1) !== SLEEPNEST) { sx = World.spawnX; sy = World.top[sx] - 2; }
   }
   P.x = sx * TS; P.y = sy * TS - 4; P.vx = P.vy = 0;
-  P.hp = P.maxhp; P.dead = false; P.iframes = 120; P.cling = false; P.sta = WINGS[P.wings].sta;
+  P.hp = P.maxhp; P.dead = false; P.iframes = 120; P.cling = false; P.sta = Prog.sta(WINGS[P.wings].sta); P.air = 600; P.diving = false; P.swim = false;
 }
 
 function playerDraw(P, cx, cy) {
@@ -437,6 +477,11 @@ function playerDraw(P, cx, cy) {
     ctx.fillStyle = '#ff8fa8';
     for (let i = 0; i <= n; i += 1) ctx.fillRect(Math.round(hx + (ex - hx) * i / n), Math.round(hy + (ey - hy) * i / n), 1, 1);
     ctx.fillStyle = '#ffd0dc'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 2, 2);
+  }
+  if (P.dashT > 0 || P.diving) {
+    ctx.save(); ctx.translate(Math.round(P.x + P.w / 2 - cx), Math.round(P.y + P.h / 2 - cy));
+    ctx.rotate(P.diving ? P.face * 1.25 : P.face * Math.round((11 - P.dashT) / 11 * 8) / 8 * Math.PI * 2);
+    ctx.drawImage(spr, -Math.round(spr.width / 2), -Math.round(spr.height / 2)); ctx.restore(); return;
   }
   ctx.drawImage(spr, dx, dy);
   // Schnabelfarbe nach Ausrüstung
@@ -461,6 +506,9 @@ const ETYPES = {
   spider: { n: 'Höhlenspinne', hp: 52, dmg: 17, w: 12, h: 8, spd: 1.0, ai: 'leap', drops: [['seide', 1, 2, 0.8]], small: true, blood: '#4a2a62' },
   goldbeetle: { n: 'Goldkäfer', hp: 30, dmg: 0, w: 11, h: 7, spd: 1.5, ai: 'flee', drops: [['bernstein', 4, 7, 1], ['harz', 3, 5, 1], ['herzwurzel', 1, 1, 0.35], ['kristall', 1, 3, 0.4]], small: true, blood: '#ffd76a', glow: true },
   hawklet: { n: 'Sperber', hp: 45, dmg: 20, w: 11, h: 7, spd: 2.3, ai: 'fly', drops: [], fly: true, ghost: true, blood: '#7d8794' },
+  scorpion: { n: 'Skorpion', hp: 44, dmg: 15, w: 12, h: 7, spd: 0.8, ai: 'snake', drops: [['chitin', 1, 3, 0.9], ['stachel', 1, 1, 0.6]], small: true, blood: '#c08a3a' },
+  moth: { n: 'Leuchtmotte', hp: 26, dmg: 11, w: 10, h: 6, spd: 1.1, ai: 'fly', drops: [['seide', 1, 1, 0.6], ['leuchtpilz', 1, 2, 0.5]], fly: true, small: true, blood: '#7af0e0' },
+  toad: { n: 'Moorkröte', hp: 48, dmg: 14, w: 11, h: 7, spd: 0.7, ai: 'leap', drops: [['schuppe', 1, 1, 0.5], ['larve', 1, 2, 0.6]], blood: '#6a7a3a' },
 };
 function spawnEnemy(type, x, y, minion) {
   const d = ETYPES[type];
@@ -470,8 +518,8 @@ function spawnEnemy(type, x, y, minion) {
   return e;
 }
 function hurtEnemy(e, dmg, fromX, kb) {
-  const crit = Math.random() < 0.1;
-  if (crit) dmg = Math.round(dmg * 1.5);
+  const crit = Math.random() < Prog.crit();
+  if (crit) { dmg = Math.round(dmg * 1.6); Snd.play('crit'); Wild.hitStop = Math.max(Wild.hitStop, 3); }
   e.hp -= dmg; e.flash = 8;
   const dir = (e.x + e.w / 2 < fromX) ? -1 : 1;
   e.kx = dir * (kb == null ? 2.2 : kb);
@@ -485,8 +533,8 @@ function killEnemy(e) {
   const i = Game.enemies.indexOf(e); if (i >= 0) Game.enemies.splice(i, 1);
   burst(e.x + e.w / 2, e.y + e.h / 2, e.blood, 14, 2.2);
   burst(e.x + e.w / 2, e.y + e.h / 2, '#f4f1e8', 4, 1.2, { life: 12 });
-  Snd.play('kill'); Game.kills++;
-  for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b), e.x + e.w / 2 - 3, e.y);
+  Snd.play('kill'); Game.kills++; Wild.credit(e);
+  for (const [id, a, b, p] of e.drops) if (Math.random() < p) spawnDrop(id, irnd(a, b) * (Prog.dbl() ? 2 : 1), e.x + e.w / 2 - 3, e.y);
 }
 function enemyUpdate(e) {
   const P = Game.P;
@@ -516,7 +564,7 @@ function enemyUpdate(e) {
       if (e.ai === 'leap' && !chase) spd *= 0.5;
       e.vx = e.face * spd + e.kx;
       if (e.ai === 'snake' && chase && e.cd <= 0 && e.onGround && Math.abs(dpx) < 46 && Math.abs(dpy) < 16) { e.kx = e.face * 3.4; e.vy = -1.6; e.cd = 90; }
-      if (e.ai === 'leap' && chase && e.cd <= 0 && e.onGround && Math.abs(dpx) < 85) { e.kx = e.face * 2.9; e.vy = -3.8; e.cd = 100; }
+      if (e.ai === 'leap' && chase && e.cd <= 0 && e.onGround && Math.abs(dpx) < 85) { e.kx = e.face * 2.9; e.vy = -3.8; e.cd = 100; Wild.sound(e.type === 'toad' ? 'croak' : 'jump', e.x, e.y, 0.7); }
       e.vy = Math.min(e.vy + 0.2, 5);
       physMove(e);
       if (e.hitX && e.onGround) { e.vy = -3.3; e.stuck++; if (e.stuck > 3) { e.face *= -1; e.stuck = 0; } }
@@ -543,6 +591,8 @@ function enemyUpdate(e) {
       break;
     }
   }
+  if (e.elite && e.t % 7 === 0) part(e.x + rnd(0, e.w), e.y + rnd(0, e.h), 0, -0.5, '#ffb03a', 24, { grav: 0, glow: true });
+  if (!e.fly && Wild.inWater(e.x + e.w / 2, e.y + e.h / 2)) { e.vy = Math.max(-1.2, e.vy - 0.42); e.kx *= 0.7; }
   if (!P.dead && e.dmg > 0 && overlap(e, P)) hurtPlayer(P, e.dmg, ecx);
   if (Math.abs(dpx) > 900 || Math.abs(dpy) > 600 || e.y > WH * TS) { const i = Game.enemies.indexOf(e); if (i >= 0) Game.enemies.splice(i, 1); }
 }
@@ -552,7 +602,8 @@ function enemyDraw(e, cx, cy) {
   const f = moving ? ((e.t >> (e.fly ? 2 : 3)) & 1) : 0;
   const spr = frames[f][e.face > 0 ? 0 : 1];
   const dx = Math.round(e.x + e.w / 2 - spr.width / 2 - cx), dy = Math.round(e.y + e.h - spr.height + e.stepAnim - cy);
-  ctx.drawImage(e.flash > 0 ? whiteOf(spr) : spr, dx, dy);
+  if (e.elite) { const w = Math.round(spr.width * 1.5), h = Math.round(spr.height * 1.5); ctx.drawImage(e.flash > 0 ? whiteOf(spr) : spr, Math.round(e.x + e.w / 2 - w / 2 - cx), Math.round(e.y + e.h - h + e.stepAnim - cy), w, h); }
+  else ctx.drawImage(e.flash > 0 ? whiteOf(spr) : spr, dx, dy);
   if (e.hp < e.maxhp) {
     const w = 12, x = Math.round(e.x + e.w / 2 - w / 2 - cx), y = dy - 4;
     ctx.fillStyle = '#1a0f0a'; ctx.fillRect(x - 1, y - 1, w + 2, 3);
@@ -579,7 +630,10 @@ function spawnTick() {
     ty = World.top[tx] - 1;
     if (Math.abs(ty - pty) > 30) return;
     const b = World.biome[tx];
-    if (night) type = pick(['marten', 'marten', 'bat', 'bat', 'beetle']);
+    if (b === 6) type = pick(['scorpion', 'scorpion', 'snake', night ? 'bat' : 'beetle']);
+    else if (b === 8) type = pick(['moth', 'moth', 'moth', night ? 'spider' : 'beetle', night ? 'bat' : 'wasp']);
+    else if (b === 4 && Math.random() < 0.45) type = 'toad';
+    else if (night) type = pick(['marten', 'marten', 'bat', 'bat', 'beetle']);
     else if (b === 5) type = pick(['wasp', 'snake', 'snake', 'beetle']);
     else if (b === 4) type = pick(['snake', 'snake', 'beetle', 'wasp']);
     else type = pick(['beetle', 'beetle', 'wasp', 'wasp', 'snake']);
@@ -598,7 +652,8 @@ function spawnTick() {
   if (!d.fly) { let k = 0; while (k < 12 && !T[World.get(tx, ty + 1)].solid) { ty++; k++; } if (k >= 12) return; }
   else ty -= irnd(2, 6);
   if (rectSolid(tx * TS, (ty + 1) * TS - d.h, d.w, d.h)) return;
-  spawnEnemy(type, tx * TS, (ty + 1) * TS - d.h - 0.5);
+  const e = spawnEnemy(type, tx * TS, (ty + 1) * TS - d.h - 0.5);
+  if (type !== 'goldbeetle') { const dg = Wild.danger(); e.hp = e.maxhp = Math.round(e.maxhp * (1 + 0.8 * dg)); if (Game.day > 1 && Math.random() < 0.05 + 0.05 * dg) Wild.elite(e); }
 }
 
 // ============================================================
@@ -616,7 +671,7 @@ function dropUpdate(d) {
   if (d.held) return;
   const pcx = P.x + P.w / 2, pcy = P.y + P.h / 2;
   const ds = dist(d.x + 3, d.y + 3, pcx, pcy);
-  if (!P.dead && d.t > 20 && ds < 38 && canAdd(P.inv, d.id)) {
+  if (!P.dead && d.t > 20 && ds < 38 * Prog.pickup() && canAdd(P.inv, d.id)) {
     d.vx += (pcx - d.x - 3) * 0.025; d.vy += (pcy - d.y - 3) * 0.025;
     d.vx *= 0.88; d.vy *= 0.88;
     d.x += d.vx; d.y += d.vy;
@@ -632,7 +687,7 @@ function dropUpdate(d) {
     }
     return;
   }
-  d.vy = Math.min(d.vy + 0.18, 4);
+  d.vy = Wild.inWater(d.x + 3, d.y + 3) ? Math.max(-0.7, d.vy * 0.9 - 0.12) : Math.min(d.vy + 0.18, 4);
   physMove(d);
   if (d.onGround) d.vx *= 0.8;
   if (d.t > 60 * 300) d.dead = true;

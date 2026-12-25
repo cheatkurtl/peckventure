@@ -388,6 +388,40 @@ make('chest_side', t => {
   t.set(15, 13, rgb('#3a2410')); t.set(16, 13, rgb('#3a2410')); t.set(15, 14, rgb('#3a2410'));
 });
 
+// ---------- Neue Gebiete und Bauwerke (3.0) ----------
+make('cherryleaf', leafTex(rgb('#ee9ec0'), rgb('#ffd6e6'), rgb('#c0608c'), rgb('#ffffff'), 0.38));
+make('cherry_side', t => { barkTex(t, rgb('#6e4240'), rgb('#9a6660'), rgb('#3a1e20'), 5, 0.8); for (let i = 0; i < 12; i++) { const x = ri(0, M), y = ri(0, M), w = ri(2, 5); for (let k = 0; k < w; k++) t.set(x + k, y, rgb('#a87a70')); } });
+make('cherry_top', t => rings(t, rgb('#d49a80'), rgb('#a86a58'), rgb('#6e4240')));
+make('glowleaf', leafTex(rgb('#2fb8a8'), rgb('#8ff8e0'), rgb('#146a70'), rgb('#d0fff0'), 0.42));
+make('glow_side', t => { barkTex(t, rgb('#34425e'), rgb('#566a8c'), rgb('#1a2238'), 5, 1.2); for (let i = 0; i < 6; i++) { let x = ri(0, M), y = ri(0, M); for (let k = 0; k < 8; k++) { t.set(x, y, mul(rgb('#5ae8d8'), rr(0.7, 1))); y++; if (R() < 0.3) x += R() < 0.5 ? 1 : -1; } } });
+make('glow_top', t => rings(t, rgb('#8ab0c0'), rgb('#4a708a'), rgb('#34425e')));
+make('glowmoss_top', t => { grassTop(t, rgb('#1f6f66'), rgb('#38a890'), rgb('#124640')); for (let i = 0; i < 9; i++) t.set(ri(0, M), ri(0, M), rgb('#a0fff0')); });
+make('glowmoss_side', t => {
+  t.d.set(T3.dirt.d);
+  for (let x = 0; x < TSZ; x++) { const h = 6 + Math.round(fbm(N2, x, 9, 8, 1) * 7); for (let y = 0; y < h; y++) t.set(x, y, mul(mix(rgb('#38a890'), rgb('#165048'), y / h), rr(0.88, 1.08))); t.shade(x, h, 0.72); }
+});
+make('cactus_side', t => {
+  t.each((x, y) => { const r = Math.abs(((x + 2) % 8) - 4) / 4; return mul(mix(rgb('#5fa04a'), rgb('#2f6a30'), r * r), rr(0.94, 1.05)); });
+  for (let y = 2; y < TSZ; y += 6) for (let x = 2; x < TSZ; x += 8) { t.set(x, y, rgb('#f4f0c8')); t.set(x + 1, y + 1, rgb('#d8d0a0')); t.set(x - 1, y + 1, rgb('#d8d0a0')); }
+});
+make('cactus_top', t => { t.each((x, y) => { const d = Math.hypot(x - 15.5, y - 15.5); return mul(mix(rgb('#7ab85a'), rgb('#34702f'), sat(d / 18)), rr(0.94, 1.05)); }); for (let i = 0; i < 14; i++) t.set(ri(3, 28), ri(3, 28), rgb('#f4f0c8')); });
+make16('deadbush', plant(t => { for (let i = 0; i < 7; i++) { let x = 7.5, y = 15; const a = (i - 3) * 0.32 + rr(-0.1, 0.1), l = ri(7, 12); for (let k = 0; k < l; k++) { t.set(Math.round(x), Math.round(y), mul(rgb('#8a6a44'), rr(0.75, 1.1))); x += Math.sin(a) * (0.6 + k * 0.06); y -= Math.cos(a); if (k > 4 && R() < 0.3) t.set(Math.round(x) + (R() < 0.5 ? 1 : -1), Math.round(y), rgb('#a5835a')); } } }));
+make16('glowfern', plant(t => { for (let s = 0; s < 5; s++) { let x = 7.5, y = 15; const a = (s - 2) * 0.42; for (let k = 0; k < 11; k++) { t.set(Math.round(x), Math.round(y), mix(rgb('#1a6a70'), rgb('#7af0e0'), k / 11)); if (k % 2) { t.set(Math.round(x) - 1, Math.round(y), rgb('#3ac0b8')); t.set(Math.round(x) + 1, Math.round(y), rgb('#3ac0b8')); } x += Math.sin(a + k * 0.05 * Math.sign(a)); y -= Math.cos(a) * 0.95; } t.set(Math.round(x), Math.round(y), rgb('#e0fff8')); } }));
+make16('spike', plant(t => { for (const [cx, h, w] of [[5, 12, 2.4], [10, 8, 2], [13, 5, 1.3], [2, 6, 1.4]]) for (let k = 0; k < h; k++) { const r = w * (1 - k / h); for (let x = Math.ceil(cx - r); x <= cx + r; x++) t.set(x, 15 - k, mul(x < cx ? P.stoneL : P.stoneD, rr(0.85, 1.05))); } }));
+const shrine = (glow) => t => {
+  t.d.set(T3.stonebrick.d);
+  t.each((x, y) => {
+    const d = Math.hypot(x - 15.5, y - 15.5), a = Math.atan2(y - 15.5, x - 15.5);
+    const spiral = Math.abs(((d - a * 1.35) % 6 + 6) % 6 - 3) < 1.0;
+    if (d < 13 && spiral) return glow ? mul(mix(rgb('#ffe9a0'), rgb('#ff9a30'), d / 13), rr(0.95, 1.05)) : mul(rgb('#4a463e'), rr(0.9, 1.05));
+    if (d >= 13 && d < 14.5) return mul(rgb('#3a3832'), rr(0.9, 1.1));
+  });
+};
+make('shrine_side', shrine(true)); make('shrineoff_side', shrine(false));
+make('shrine_top', t => { t.d.set(T3.smoothstone.d); t.each((x, y) => { const d = Math.hypot(x - 15.5, y - 15.5); if (d < 10) return mul(mix(rgb('#fff0b8'), rgb('#e8882a'), d / 10), rr(0.96, 1.04)); if (d < 12) return mul(rgb('#3a3832'), rr(0.9, 1.1)); }); });
+make('mossstone', t => { t.d.set(T3.stone.d); t.each((x, y) => { const n = fbm(N2, x, y, 4); if (n > 0.47) return mul(mix(rgb('#3f6a2a'), rgb('#7aa84a'), R() * 0.5 + (n - 0.47)), 0.8 + n * 0.4); }); });
+make16('berrybush', plant(t => { for (let y = 3; y < 16; y++) for (let x = 1; x < 15; x++) if (Math.hypot((x - 7.5) / 7, (y - 9.5) / 6.5) < 1 && R() > 0.12) t.set(x, y, mul(R() < 0.35 ? P.leafD : P.leaf, rr(0.8, 1.15))); for (let i = 0; i < 9; i++) { const x = ri(3, 11), y = ri(5, 13); t.set(x, y, rgb('#e8304a')); t.set(x + 1, y, rgb('#c01c38')); t.set(x, y + 1, rgb('#a01430')); t.set(x + 1, y + 1, rgb('#ff8a9a')); } }));
+
 export const TEX_NAMES = Object.keys(T3);
 // Originale für Texturpakete aufheben
 export const TEX_BASE = {};
@@ -420,7 +454,7 @@ export function blockIcon(tex) {
   const img = g.createImageData(16, 16);
   const put = (x, y, col, f, a) => { if (x < 0 || y < 0 || x > 15 || y > 15 || a < 0.5) return; const k = (y * 16 + x) * 4; img.data[k] = col[0] * f; img.data[k + 1] = col[1] * f; img.data[k + 2] = col[2] * f; img.data[k + 3] = 255; };
   const top = T3[tex[0]], side = T3[tex[1]];
-  if (tex[0] === tex[1] && ['tallgrass', 'flower', 'bush', 'glowshroom', 'heartroot', 'lootnest', 'torch', 'fern', 'mushroom', 'platform', 'campfire'].includes(tex[0])) {
+  if (tex[0] === tex[1] && ['tallgrass', 'flower', 'bush', 'glowshroom', 'heartroot', 'lootnest', 'torch', 'fern', 'mushroom', 'platform', 'campfire', 'deadbush', 'glowfern', 'spike', 'berrybush'].includes(tex[0])) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const p = top.get(x * IK, y * IK); put(x, y, p, 1, p[3]); }
   } else {
     // Oberseite als Raute

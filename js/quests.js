@@ -30,6 +30,7 @@ const Quests = {
     if (q.r.length) toast('Belohnung: ' + q.r.map(([id, n]) => n + ' ' + IT[id].n).join(', '), '#ffd76a');
     Snd.play('lvl');
     burst(P.x + P.w / 2, P.y + 4, '#ffd76a', 14, 1.8);
+    Prog.gain(35 + Game.quest * 12);
     Game.quest++;
     Game.questFlash = 90;
   },

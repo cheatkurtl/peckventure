@@ -35,7 +35,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class PeckServer {
-    public static final int PROTO = 2;
+    public static final int PROTO = 3;
     public static final int MAX_PLAYERS = 8;
     static final int MAX_MSG = 96 * 1024 * 1024;
     static final Charset UTF8 = Charset.forName("UTF-8");

@@ -204,13 +204,16 @@ void main() {
       spec = 1.0;
     #else
       vec3 dp1 = dFdx(vWPos), dp2 = dFdy(vWPos); vec2 du1 = dFdx(vUv), du2 = dFdy(vUv);
+      // Feine Oberfläche nur in der Nähe, in der Ferne sieht man sie nicht
+      if (vDist < 42.0) {
       vec3 p2 = cross(dp2, Ng), p1 = cross(Ng, dp1);
       vec3 T = p2 * du1.x + p1 * du2.x, Bt = p2 * du1.y + p1 * du2.y;
       float im = inversesqrt(max(max(dot(T, T), dot(Bt, Bt)), 1e-12));
-      vec4 nm = texture(uNrm, vec3(vUv, vLayer));
+      vec4 nm = textureGrad(uNrm, vec3(vUv, vLayer), du1, du2);
       vec3 tn = nm.xyz * 2.0 - 1.0;
-      N = normalize(T * im * tn.x + Bt * im * tn.y + Ng * tn.z);
+      N = normalize(mix(T * im * tn.x + Bt * im * tn.y + Ng * tn.z, Ng, smoothstep(30.0, 42.0, vDist)));
       spec = nm.a;
+      }
     #endif
   #endif
   #ifndef WATER
@@ -234,8 +237,9 @@ void main() {
       const vec2 PD[8] = vec2[8](vec2(-0.6, -0.3), vec2(0.4, -0.7), vec2(0.8, 0.2), vec2(-0.2, 0.8), vec2(-0.9, 0.5), vec2(0.1, 0.1), vec2(0.6, 0.85), vec2(-0.5, -0.95));
       float rot = h21(gl_FragCoord.xy) * 6.283;
       mat2 RM = mat2(cos(rot), sin(rot), -sin(rot), cos(rot));
-      for (int i = 0; i < 8; i++) s += step(sc.z - 0.0004, texture(uShadowMap, sc.xy + RM * PD[i] * (1.6 / SMSZ)).r);
-      s *= 0.125;
+      int taps = vDist < 18.0 ? 8 : 3;
+      for (int i = 0; i < taps; i++) s += step(sc.z - 0.0004, textureLod(uShadowMap, sc.xy + RM * PD[i] * (1.6 / SMSZ), 0.0).r);
+      s /= float(taps);
       #else
       for (int i = 0; i < 4; i++) {
         vec2 o = vec2(float(i % 2) - 0.5, float(i / 2) - 0.5) * (1.2 / 1024.0);
@@ -276,7 +280,10 @@ void main() {
   float glow = mod(floor(vFlags / 2.0), 2.0);
   if (glow > 0.5) {
     float lum = max(albedo.r, max(albedo.g, albedo.b));
-    col += albedo * 2.2 * smoothstep(0.42, 0.95, lum);
+    // Laub und Pflanzen glimmen am Tag nur schwach und werden nachts hell
+    float soft = step(0.5, mod(vFlags, 2.0)) + step(3.5, vFlags);
+    float dayL = clamp(dot(uSkyCol, vec3(0.45)) * vSky, 0.0, 1.0);
+    col += albedo * (soft > 0.5 ? mix(0.75, 0.05, dayL) : 2.2) * smoothstep(0.42, 0.95, lum);
   }
   float alpha = 1.0;
   #if defined(WATER) && defined(HD)
@@ -486,18 +493,22 @@ export const R = {
   dynScale: 1,
   applyScale() {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * (opts.res3 || 1) * this.dynScale);
+    // die Nachbearbeitung hat eine eigene Auflösung
+    if (this.composer) this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.resize();
   },
   // Automatische Auflösung: hält das Spiel flüssig, wenn die Grafikkarte nicht hinterherkommt
-  _ft: 16, _ftN: 0,
+  _ft: 16, _ftN: 0, lite: false,
   autoScale(dtMs) {
     if (opts.auto3 === false) { if (this.dynScale !== 1) { this.dynScale = 1; this.applyScale(); } return; }
-    if (dtMs > 80) return; // Ladeknick ignorieren
-    this._ft += (dtMs - this._ft) * 0.05;
+    if (dtMs > 400) return; // Ladeknick ignorieren
+    this._ft += (Math.min(dtMs, 120) - this._ft) * 0.05;
     if (++this._ftN < 45) return;
     let ns = this.dynScale;
-    if (this._ft > 21) ns = Math.max(0.5, this.dynScale - 0.1);
+    if (this._ft > 21) ns = Math.max(0.5, this.dynScale - (this._ft > 36 ? 0.2 : 0.1));
     else if (this._ft < 13.5 && this.dynScale < 1) ns = Math.min(1, this.dynScale + 0.05);
+    // Reicht das nicht: Sparstufe (Schatten seltener, Anzeige mit halber Rate)
+    if (this._ft > 24 && this.dynScale <= 0.51) this.lite = true;
     if (ns !== this.dynScale) { this.dynScale = ns; this.applyScale(); this._ftN = 0; }
     else this._ftN = 30;
   },
@@ -652,7 +663,7 @@ export const R = {
       this._entN = n;
       if (!this.entDepth) this.entDepth = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     }
-    if ((this.shadowFrame++ % (this._entN ? 2 : 4)) && !moved) return;
+    if ((this.shadowFrame++ % (this.lite ? 8 : this._entN ? 2 : 4)) && !moved) return;
     const c = this.shadowCam, ts = 88 / 1024;
     this.uniforms.uSunDirW.value.copy(sd);
     // Lichtkasten nur so lang wie nötig: von oberhalb der höchsten Blöcke bis knapp unter den Spieler

@@ -2,16 +2,16 @@
 //  PECKVENTURE 3D – Hauptprogramm
 // ============================================================
 /* global T, cv, ctx, VW, VH, resize, text, textW, wrapText, keys, kp, mouse, endInput, Snd, opts, saveOpts, clamp, rnd, pick,
-   IT, BEAKS, ARMORS, WINGS, UPG, AIR, LEAVES, GRASS, TALLGRASS, SLEEPNEST, spriteFromMap */
+   IT, BEAKS, ARMORS, WINGS, UPG, AIR, LEAVES, GRASS, TALLGRASS, SLEEPNEST, spriteFromMap, Prog, AMBER, IRON, CRYSTAL */
 import * as THREE from 'three';
 import './blocks.js';
-import { World, WY, SEA, BIOMES } from './world.js';
+import { World, WY, SEA, BIOMES, STRUCT } from './world.js';
 import { RT, WATER, OPAQ, CHEST, CAMPFIRE } from './blocks.js';
 import { R } from './render.js';
 import { texCanvas, TEX_NAMES } from './textures.js';
 import { G, addItem, countItem, toast, titleCard, floatText, Parts, stat, statMax } from './state.js';
 import { newPlayer, attachModel, playerUpdate, playerVisual, updateCamera, respawn, look, cam, breakBlock, killPlayer, hungerUpdate } from './player.js';
-import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, projsUpdate, drumShock, hurtEnemy, NPC, removeEnemy } from './enemies.js';
+import { spawnEnemy, enemyUpdate, spawnTick, spawnDrop, dropsUpdate, lootNest, projsUpdate, drumShock, hurtEnemy, NPC, removeEnemy, slam, startTrial, trialUpdate, makeElite } from './enemies.js';
 import { trySummon, BOSS_INFO } from './bosses.js';
 import { UI, COL, QUESTS, questsUpdate, Ach, ACH3, isNightT } from './ui3.js';
 import { Menu3D, refreshMenuTextures } from './menu.js';
@@ -52,7 +52,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '2.8.1';
+const VERSION = '3.0.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -91,8 +91,26 @@ const TIPS = [
   'Nachts kannst du in deiner Schlafhöhle bis zum Morgen schlafen.',
   'V wechselt in die Ich-Perspektive. Shift + Mausrad zoomt die Kamera.',
   'Goldkäfer fliehen - aber sie tragen Schätze.',
+  'R macht eine Ausweichrolle: In diesem Moment trifft dich nichts.',
+  'C im Flug: Sturzflug. Je tiefer du fällst, desto stärker der Aufprall.',
+  'Vier Treffer hintereinander: Der vierte ist ein Wuchtpick.',
+  'K öffnet Talente und Aufträge. Jede Stufe bringt einen Punkt.',
+  'Leuchtende Trommelsteine in Ruinen und Pyramiden rufen drei Wellen herbei.',
+  'Alpha-Tiere sind größer und zäher, lassen aber immer Bernstein fallen.',
+  'Nestriesen sind innen hohl. Oben in der Krone liegen Nester.',
   'Tief unten leuchten Kristalle. Dafür brauchst du einen Eisenschnabel.',
 ];
+
+// Aufträge der 3D-Welt
+const BOUNTY = [
+  { k: 'kill', n: 8, xp: 40, t: 'Besiege %n Gegner' }, { k: 'kill', id: 'beetle', n: 4, xp: 34, t: 'Besiege %n Borkenkäfer' }, { k: 'kill', id: 'wasp', n: 3, xp: 34, t: 'Besiege %n Wespen' },
+  { k: 'kill', id: 'marten', n: 2, xp: 50, am: 2, lvl: 3, t: 'Besiege %n Marder bei Nacht' }, { k: 'kill', id: 'spider', n: 3, xp: 50, am: 2, lvl: 3, t: 'Besiege %n Höhlenspinnen' }, { k: 'kill', id: 'scorpion', n: 3, xp: 55, am: 2, lvl: 4, t: 'Besiege %n Skorpione im Dünenland' }, { k: 'kill', id: 'moth', n: 3, xp: 55, am: 2, lvl: 4, t: 'Besiege %n Leuchtmotten im Leuchtwald' },
+  { k: 'elite', n: 1, fix: 1, xp: 70, am: 3, lvl: 4, t: 'Besiege ein Alpha-Tier' }, { k: 'slam', n: 3, xp: 40, t: 'Triff %n Mal mit dem Sturzflug (C)' }, { k: 'dodge', n: 3, xp: 40, t: 'Weiche %n Treffern mit der Rolle (R) aus' },
+  { k: 'wood', n: 25, xp: 26, t: 'Picke %n Holzblöcke' }, { k: 'fell', n: 3, xp: 28, t: 'Fälle %n Bäume an der Wurzel' }, { k: 'ore', id: AMBER, n: 6, xp: 40, t: 'Baue %n Bernstein ab' }, { k: 'ore', id: IRON, n: 6, xp: 50, am: 2, lvl: 3, t: 'Baue %n Eisen ab' }, { k: 'ore', id: CRYSTAL, n: 4, xp: 70, am: 3, lvl: 8, t: 'Baue %n Kristalle ab' },
+  { k: 'nest', n: 3, xp: 34, t: 'Plündere %n Nester' }, { k: 'flower', n: 8, xp: 22, t: 'Pflücke %n Blumen' }, { k: 'eat', n: 5, xp: 24, t: 'Iss %n Mal etwas' }, { k: 'place', n: 30, xp: 26, t: 'Setze %n Blöcke' }, { k: 'craft', n: 5, xp: 28, t: 'Stelle %n Dinge her' },
+  { k: 'find', n: 1, fix: 1, xp: 60, am: 2, lvl: 2, t: 'Entdecke ein neues Gebiet oder Bauwerk' }, { k: 'trial', n: 1, fix: 1, xp: 120, am: 5, lvl: 5, t: 'Bestehe eine Prüfung am Trommelstein' },
+];
+const DAYTRACK = { 2: 'snow', 3: 'moor', 6: 'dunes', 7: 'cherry', 8: 'glow' };
 
 // ---------- Wetter ----------
 const Weather = {
@@ -134,7 +152,7 @@ const Weather = {
     this.mesh.material.color.set(snow ? 0xffffff : 0xa8c8f0);
     // Vogelgesang / Eulen
     if (G.frame % 240 === 0 && P.y > World.surfaceY(P.x, P.z) - 4 && Math.random() < 0.4) {
-      if (!isNightT() && this.rain < 0.3) Snd.play('bird'); else if (isNightT()) Snd.play('owlFar');
+      if (isNightT()) Snd.playAt('owlFar', 1, Math.random() * 1.6 - 0.8);
     }
   },
 };
@@ -161,7 +179,7 @@ const Pad = {
       this.setKey('KeyW', ly < -0.35); this.setKey('KeyS', ly > 0.35);
       this.setKey('Space', b(0));
       look.dx += Math.sign(rx) * rx * rx * 16; look.dy += Math.sign(ry) * ry * ry * 12;
-      const peck = b(7) || b(2), place = b(6) || b(1);
+      const peck = b(7) || b(2), place = b(6);
       if (peck && !mouse.l) mouse.lp = true; mouse.l = peck;
       if (place && !mouse.r) mouse.rp = true; mouse.r = place;
       if (press(3)) kp.KeyQ = true;
@@ -171,6 +189,8 @@ const Pad = {
       if (press(12)) kp.KeyV = true;
       if (press(13)) kp.KeyE = true;
       if (press(11)) kp.KeyM = true;
+      if (press(10)) kp.KeyC = true;
+      if (press(1)) kp.KeyR = true;
     } else {
       ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space'].forEach(k => this.setKey(k, false));
       if (mouse.x < 0) { mouse.x = VW / 2; mouse.y = VH / 2; }
@@ -198,9 +218,11 @@ const Touch = {
       b(VW - 72, VH - 70, 13, 'Setz', 'place'),
       b(VW - 30, VH - 90, 12, 'Q', 'tongue'),
       b(VW - 112, VH - 58, 12, 'F', 'drum'),
+      b(VW - 112, VH - 28, 12, 'Rolle', 'dash'),
+      b(VW - 104, VH - 88, 11, 'Sturz', 'dive'),
     ];
   },
-  topBtns() { const w = 38, g = 4, n = 3, x0 = Math.round(VW / 2 - (n * w + (n - 1) * g) / 2); return [['Tasche', 'inv'], ['Karte', 'map'], ['Pause', 'pause']].map(([l, k], i) => ({ x: x0 + i * (w + g), y: 3, w, h: 14, label: l, k })); },
+  topBtns() { const w = 38, g = 4, n = 4, x0 = Math.round(VW / 2 - (n * w + (n - 1) * g) / 2); return [['Tasche', 'inv'], ['Karte', 'map'], ['Talente', 'perks'], ['Pause', 'pause']].map(([l, k], i) => ({ x: x0 + i * (w + g), y: 3, w, h: 14, label: l, k })); },
   closeVisible() { return this.active && Main.state === 'game' && !Main.paused && UI.blocking() && !UI.chatOpen; },
   closeBtn() { return { x: Math.round(VW / 2 - 30), y: 2, w: 60, h: 14 }; },
   inGame() { return Main.state === 'game' && !Main.paused && !UI.blocking() && !(G.winShown && !G.winAck) && !(G.P && G.P.dead); },
@@ -228,7 +250,7 @@ const Touch = {
     }
     // Knöpfe oben
     for (const b of this.topBtns()) if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
-      if (b.k === 'inv') kp.Tab = true; else if (b.k === 'map') kp.KeyM = true; else kp.Escape = true;
+      if (b.k === 'inv') kp.Tab = true; else if (b.k === 'map') kp.KeyM = true; else if (b.k === 'perks') kp.KeyK = true; else kp.Escape = true;
       return;
     }
     // Schnellleiste antippen
@@ -263,6 +285,8 @@ const Touch = {
     else if (k === 'place') { if (on) mouse.rp = true; mouse.r = on; }
     else if (k === 'tongue' && on) kp.KeyQ = true;
     else if (k === 'drum' && on) kp.KeyF = true;
+    else if (k === 'dash' && on) kp.KeyR = true;
+    else if (k === 'dive') { if (on) kp.KeyC = true; keys.KeyC = on; }
   },
   // nicht mehr im Spiel: gehaltene Eingaben lösen
   release() {
@@ -299,7 +323,8 @@ const hooks = {
   invOpen: false,
   hitEnemy(e, dmg, P, light) { if (e === G.boss) G.boss.hurt(dmg, P); else hurtEnemy(e, dmg, P, light); },
   spawnDrop, lootNest,
-  drumShock,
+  drumShock, slam,
+  shrine(tg) { startTrial(tg); },
   rebuildModel() { attachModel(G.P); },
   sleep(tg) { Main.sleep(tg); },
   openChest(tg) {
@@ -310,11 +335,11 @@ const hooks = {
   chestChanged(k) { if (MP.on) MP.send({ t: 'chest', k, inv: World.chests[k] || null }); },
   useItem(P, slot, it) {
     if (it.heal || it.food) {
-      const food = it.food != null ? it.food : Math.ceil((it.heal || 0) / 5);
+      const food = (it.food != null ? it.food : Math.ceil((it.heal || 0) / 5)) * Prog.food(), heal = Math.round((it.heal || 0) * Prog.food());
       if (P.hp >= P.maxhp && (P.food == null || P.food >= 19.5 || G.mode === 'creative')) { toast('Du bist satt.', '#c9e88a'); return; }
-      P.hp = Math.min(P.maxhp, P.hp + (it.heal || 0)); P.food = Math.min(20, (P.food == null ? 20 : P.food) + food);
+      P.hp = Math.min(P.maxhp, P.hp + heal); P.food = Math.min(20, (P.food == null ? 20 : P.food) + food);
       slot.n--; if (!slot.n) P.inv[P.sel] = null;
-      Snd.play('eat'); floatText(P.x, P.y + 0.9, P.z, it.heal ? '+' + it.heal : '+' + food, '#9ee07a'); stat('eaten'); stat('ate_' + it.id);
+      Snd.play('eat'); floatText(P.x, P.y + 0.9, P.z, heal ? '+' + heal : '+' + Math.round(food), '#9ee07a'); stat('eaten'); Prog.event('eat'); stat('ate_' + it.id);
       Parts.burst(P.x, P.y + 0.5, P.z, '#9ee07a', 6, 1.5);
     } else if (it.use === 'maxhp') {
       if (P.maxhp >= 300) { toast('Dein Herz ist schon riesig.', '#ffb070'); return; }
@@ -463,6 +488,13 @@ export const Main = {
       for (const k of ['bosses', 'stats', 'quest', 'kills', 'playTime', 'won', 'winAck']) if (back[k] !== undefined) G[k] = back[k];
       G.winShown = !!G.won;
     }
+    G.trial = null; G.hitStop = 0;
+    Prog.bind(G.stats, {
+      toast, title: titleCard,
+      reward: (id, n) => { const left = addItem(G.P.inv, id, n); if (left) spawnDrop(id, left, G.P.x, G.P.y + 0.5, G.P.z); },
+      level: () => { const P = G.P; P.sta = Prog.sta(WINGS[P.wings].sta); if (!P.dead) P.hp = P.maxhp; for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283; Parts.add(P.x, P.y + 0.2, P.z, Math.cos(a) * 3, 2.5 + (i % 3), Math.sin(a) * 3, i % 2 ? '#ffe27a' : '#c8e04a', 0.06, 50, { grav: 5, glow: true }); } },
+    }, BOUNTY);
+    { const b0 = World.biomeAt(G.P.x, G.P.z); if (this.fresh) Prog.S.found['b' + b0] = 1; }
     attachModel(G.P);
     NPC.init();
     UI.buildMap();
@@ -743,7 +775,8 @@ export const Main = {
       if (kp.F11) { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
     }
     if (kp.Escape) {
-      if (UI.map) UI.map = false;
+      if (Prog.open) Prog.open = false;
+      else if (UI.map) UI.map = false;
       else if (UI.shop) UI.shop = false;
       else if (UI.inv) { UI.closeInventory(P); }
       else { this.paused = !this.paused; this.pauseScreen = 'main'; if (!this.paused) this.lock(); }
@@ -751,9 +784,10 @@ export const Main = {
     }
     if (this.paused) return;
     if (G.winShown && !G.winAck) return;
-    if ((kp.Tab || kp.KeyI) && !UI.shop) { if (UI.inv) { UI.closeInventory(P); this.lock(); } else { UI.inv = true; this.unlock(); } }
-    if (kp.KeyM && !UI.shop) { UI.map = !UI.map; if (UI.map) this.unlock(); else if (!UI.blocking()) this.lock(); }
-    if (kp.KeyE && !UI.inv && !UI.map) {
+    if ((kp.Tab || kp.KeyI) && !UI.shop && !Prog.open) { if (UI.inv) { UI.closeInventory(P); this.lock(); } else { UI.inv = true; this.unlock(); } }
+    if (kp.KeyK && !UI.shop && !UI.inv && !UI.map) { Prog.open = !Prog.open; Snd.play('ui'); if (Prog.open) this.unlock(); else this.lock(); }
+    if (kp.KeyM && !UI.shop && !Prog.open) { UI.map = !UI.map; if (UI.map) this.unlock(); else if (!UI.blocking()) this.lock(); }
+    if (kp.KeyE && !UI.inv && !UI.map && !Prog.open) {
       if (UI.shop) { UI.shop = false; this.lock(); }
       else if (NPC.near(P)) { UI.shop = true; this.unlock(); Snd.play('bird'); NPC.k.say = G.stats.traded ? 'Wieder da? Schau, was ich habe!' : 'Ein Specht! Lass uns handeln.'; NPC.k.sayT = 180; }
     }
@@ -788,7 +822,12 @@ export const Main = {
     if (P.gliding) { this.glideRun = (this.glideRun || 0) + 1; statMax('glideMax', this.glideRun); } else this.glideRun = 0;
     if (P.y < 20) G.stats.deep = 1; if (P.y < 10) G.stats.deep10 = 1;
     const night = isNightT();
-    for (const e of G.enemies.slice()) enemyUpdate(e, dt, P, night);
+    // kurzer Halt bei harten Treffern: nur die Gegner frieren ein, die Steuerung läuft weiter
+    G.camYaw = cam.yaw; Prog.tick();
+    if (G.hitStop > 0) G.hitStop--; else for (const e of G.enemies.slice()) enemyUpdate(e, dt, P, night);
+    trialUpdate(P, dt);
+    if (G.frame % 30 === 0) this.explore(P);
+    if (G.frame % 15 === 0) this.soundscape(P, night);
     hungerUpdate(P, dt);
     // Feuerstellen in der Nähe: Rauch und Funken
     if (G.frame % 60 === 0) {
@@ -822,10 +861,39 @@ export const Main = {
     AnimalSync.tick();
     // Musik
     const under = P.y < World.surfaceY(P.x, P.z) - 10;
-    Snd.setTrack(G.boss && G.boss.state !== 'flee' ? 'boss' : under ? 'cave' : night ? 'night' : 'day');
+    const bio = World.biomeAt(P.x, P.z);
+    const trk = G.boss && G.boss.state !== 'flee' ? 'boss' : under ? 'cave' : bio === 8 ? 'glow' : night ? 'night' : DAYTRACK[bio] || 'day';
+    // an Gebietsgrenzen nicht ständig umschalten
+    if (trk !== this.trk) { if (++this.trkT > 240 || trk === 'boss' || this.trk === 'boss' || !this.trk) { this.trk = trk; this.trkT = 0; } } else this.trkT = 0;
+    Snd.setTrack(this.trk);
     if (++this.autosaveT > 60 * 180) { this.autosaveT = 0; this.save(true); }
   },
+  // Entdeckungen: neue Gebiete und Bauwerke
+  explore(P) {
+    if (G.playTime < 400 || P.dead) return;
+    const b = World.biomeAt(P.x, P.z);
+    if (!Prog.S.found['b' + b]) { if (this.bioT === b) { Prog.discover('b' + b, BIOMES[b].n, 25); Prog.event('find'); } this.bioT = b; return; }
+    for (const st of World.structsNear(P.x, P.z, 14)) if (Math.abs(st.y - P.y) < 30 && Prog.discover('s:' + st.type + ':' + st.x + ':' + st.z, STRUCT[st.type], 60)) { Prog.event('find'); stat('structs'); break; }
+  },
+  // Umgebungsklang aus Wetter, Höhe, Höhle, Wasser und Gegnern
+  soundscape(P, night) {
+    const fx = Math.floor(P.x), fy = Math.floor(P.y), fz = Math.floor(P.z), depth = World.surfaceY(fx, fz) - P.y;
+    const cave = clamp((depth - 5) / 8, 0, 1) * (1 - (World.light(fx, fy + 1, fz) >> 4) / 15);
+    let water = 0;
+    for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, r = 3 + (i % 3) * 4, y = Math.min(SEA, Math.max(3, fy)); if (World.get(Math.floor(fx + Math.cos(a) * r), y, Math.floor(fz + Math.sin(a) * r)) === WATER) water++; }
+    const fight = G.enemies.reduce((n, e) => n + (!e.passive && e.dmg > 0 && Math.hypot(e.x - P.x, e.y - P.y, e.z - P.z) < 13 ? (e.elite ? 0.8 : 0.34) : 0), 0);
+    Snd.env({ wind: (1 - cave) * (0.5 + clamp((P.y - 45) / 30, 0, 0.8) + (P.gliding ? 0.5 : 0) + (P.diving ? 1.4 : 0)), rain: Weather.rain * (1 - cave), water: Math.min(1, water / 6), cave, night, birds: !night && Weather.rain < 0.3 && World.biomeAt(P.x, P.z) !== 6, fight: Math.min(1, fight) });
+  },
   ambient(P, night) {
+    // Leuchtwald: schwebende Sporen; Dünen: Sandschleier
+    const bio = World.biomeAt(P.x, P.z);
+    if ((bio === 8 || bio === 6) && P.y > World.surfaceY(P.x, P.z) - 6) for (let i = 0; i < (bio === 8 ? 1 : 2); i++) {
+      if (Math.random() < 0.4) continue;
+      const x = P.x + rnd(-13, 13), z = P.z + rnd(-13, 13), y = World.surfaceY(x, z) + (bio === 8 ? rnd(1, 7) : rnd(0.1, 0.9));
+      if (World.get(Math.floor(x), Math.floor(y), Math.floor(z)) !== AIR) continue;
+      if (bio === 8) Parts.add(x, y, z, rnd(-0.2, 0.2), rnd(0.05, 0.3), rnd(-0.2, 0.2), Math.random() < 0.5 ? '#7af0e0' : '#b8a0ff', 0.05, 220, { grav: -0.03, drag: 0.995, glow: true });
+      else Parts.add(x, y, z, 2.4, 0.15, 0.9, '#e4d09a', 0.035, 70, { grav: 0.1, drag: 0.999 });
+    }
     // fallende Blätter aus Baumkronen, Glühwürmchen nachts
     for (let i = 0; i < 3; i++) {
       const x = Math.floor(P.x + rnd(-14, 14)), z = Math.floor(P.z + rnd(-14, 14)), y = Math.floor(P.y + rnd(-2, 12));
@@ -840,17 +908,13 @@ export const Main = {
 
   // ---------- Zeichnen ----------
   render(dt) {
+    // Sparstufe: Anzeige nur jedes zweite Bild neu zeichnen
+    if (R.lite && this.state === 'game' && !this.paused && !UI.blocking() && !this.shotReq && !this.shotFlash && (this.uiSkip = !this.uiSkip)) { this.render3D(dt); return; }
     ctx.clearRect(0, 0, VW, VH);
     ctx.imageSmoothingEnabled = false;
     if (this.state === 'game') {
       const P = G.P;
-      const env = R.setTime(G.time, Weather.rain, R.camera.position);
-      void env;
-      R.updateChunks(P.x, P.z);
-      this.updateDamageOverlay();
-      Debug.update3D(P);
-      R.renderer.info.autoReset = false; R.renderer.info.reset();
-      R.render(this.paused ? 0 : dt, R.camera.position);
+      this.render3D(dt);
       this.drawGameUI(P);
       if (this.shotReq) { this.shotReq = false; takeScreenshot(!this.hideHud); Snd.play('ui'); this.shotFlash = 8; }
       if (this.shotFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (this.shotFlash / 10).toFixed(2) + ')'; ctx.fillRect(0, 0, VW, VH); this.shotFlash--; }
@@ -866,6 +930,15 @@ export const Main = {
       if (UI.held) UI.item(UI.held, Math.round(mouse.x) - 4, Math.round(mouse.y) - 4, 18);
       ctx.drawImage(UI.cursor, Math.round(mouse.x), Math.round(mouse.y));
     }
+  },
+  render3D(dt) {
+    const P = G.P;
+    R.setTime(G.time, Weather.rain, R.camera.position);
+    R.updateChunks(P.x, P.z);
+    this.updateDamageOverlay();
+    Debug.update3D(P);
+    R.renderer.info.autoReset = false; R.renderer.info.reset();
+    R.render(this.paused ? 0 : dt, R.camera.position);
   },
   // Risse auf dem angepickten Block
   updateDamageOverlay() {
@@ -905,6 +978,7 @@ export const Main = {
     if (UI.shop && !UI.inv) { UI.drawShop(P); UI.drawTooltip(P); }
     if (UI.inv) { UI.drawInventory(P, hooks); UI.drawTooltip(P); }
     if (UI.map) UI.drawMap(P);
+    if (Prog.open && Prog.draw(UI, COL)) { Prog.open = false; this.lock(); }
     if (!UI.blocking() && !this.paused && !this.locked() && !P.dead) {
       ctx.fillStyle = 'rgba(10,6,4,0.45)'; ctx.fillRect(0, VH / 2 - 14, VW, 22);
       text('Klicke ins Spiel, um zu spielen', VW / 2, VH / 2 - 6, COL.gold, 1, 1, '#000');
@@ -942,16 +1016,16 @@ export const Main = {
     if (this.pauseScreen === 'options') { if (this.drawOptions()) this.pauseScreen = 'main'; return; }
     if (this.pauseScreen === 'packs') { if (this.drawPacks()) this.pauseScreen = 'main'; return; }
     if (this.pauseScreen === 'ach') { if (this.drawAch()) this.pauseScreen = 'main'; return; }
-    const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Texturen & Shader', () => { this.pauseScreen = 'packs'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }]];
+    const items = [['Weiterspielen', () => { this.paused = false; this.lock(); }], ['Talente & Aufträge', () => { this.paused = false; Prog.open = true; }], ['Steuerung', () => { this.pauseScreen = 'controls'; }], ['Optionen', () => { this.pauseScreen = 'options'; }], ['Texturen & Shader', () => { this.pauseScreen = 'packs'; }], ['Erfolge', () => { this.pauseScreen = 'ach'; }]];
     if (MP.on && !MP.isHost) { if (MP.dedicated) items.push(['Speichern', () => this.save()]); items.push(['Welt verlassen', () => this.toMenu()]); }
     else {
       if (HostNet.can() && !MP.on) items.push(['Für Freunde öffnen', () => { this.openToFriends(); this.paused = false; this.lock(); }]);
       items.push(['Speichern', () => this.save()], ['Speichern & Menü', async () => { await this.save(); this.toMenu(); }]);
     }
     if (DESKTOP) items.push(['Spiel beenden', async () => { await this.save(true); if (MP.on) await new Promise(r => setTimeout(r, 400)); window.peckDesktop.quit(); }]);
-    const w = 150, h = items.length * 20 + 26, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    const rh = Math.min(20, Math.floor((VH - 50) / items.length)), w = 150, h = items.length * rh + 24, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
     UI.panel(x, y, w, h, 'Pause');
-    items.forEach(([l, f], i) => { if (UI.btn(x + 12, y + 12 + i * 20, w - 24, 16, l)) f(); });
+    items.forEach(([l, f], i) => { if (UI.btn(x + 12, y + 12 + i * rh, w - 24, rh - 4, l)) f(); });
     if (MP.on && MP.isHost) {
       const ip = (MP.ips.length ? MP.ips.join(' / ') : 'keine Netzwerk-IP gefunden') + (MP.port !== MP_PORT ? ':' + MP.port : '');
       text('Freunde verbinden sich mit: ' + ip, VW / 2, y + h + 8, '#9ee07a', 1, 1, '#000');
@@ -973,15 +1047,15 @@ export const Main = {
       ['W A S D', 'Laufen (relativ zur Kamera)'], ['Maus', 'Umschauen'], ['Leertaste', 'Springen · in der Luft flattern · halten: gleiten'],
       ['W am Stamm', 'Festkrallen, W/S klettern, A/D um den Stamm'], ['Linksklick', 'Picken: Blöcke abbauen, angreifen'],
       ['Rechtsklick', 'Block setzen · essen · benutzen · schlafen'], ['Q / Mittelklick', 'Zunge: Larven, Harz, Beute greifen'],
-      ['F (am Stamm)', 'Trommelwirbel: Schockwelle'], ['1-0 / Mausrad', 'Schnellleiste'], ['Tab / I', 'Rucksack und Werkbank'],
+      ['F (am Stamm)', 'Trommelwirbel: Schockwelle'], ['R', 'Ausweichrolle: kurz unverwundbar'], ['C in der Luft', 'Sturzflug mit Aufprallwelle'], ['K', 'Talente und Aufträge'], ['1-0 / Mausrad', 'Schnellleiste'], ['Tab / I', 'Rucksack und Werkbank'],
       ['E', 'Mit Kuno handeln'], ['M', 'Karte'], ['V / F5', 'Kameraperspektive wechseln'], ['Shift + Mausrad', 'Kamera-Abstand'], ['Esc', 'Pause'],
       ['Strg / 2x W', 'Sprinten'], ['T / Enter / /', 'Chat und Befehle (/help)'], ['F1 · F2 · F3', 'Anzeige aus · Bildschirmfoto · Debug (F3+Q Hilfe)'],
       ['F11', 'Vollbild'], ['2x Leertaste', 'Kreativ: Fliegen (Leertaste hoch, Shift runter)'],
-      ['Gamepad', 'A springen, RT picken, LT setzen, Y Zunge, RB trommeln'],
+      ['Gamepad', 'A springen, B rollen, RT picken, LT setzen, Y Zunge, RB trommeln'],
     ];
-    const w = Math.min(440, VW - 20), h = rows.length * 11 + 40, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    const rh = Math.min(11, Math.floor((VH - 50) / rows.length)), w = Math.min(440, VW - 20), h = rows.length * rh + 34, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
     UI.panel(x, y, w, h, 'Steuerung');
-    rows.forEach(([k, d], i) => { text(k, x + 12, y + 12 + i * 11, COL.gold, 1, 0); text(d, x + 100, y + 12 + i * 11, COL.ink, 1, 0); });
+    rows.forEach(([k, d], i) => { text(k, x + 12, y + 12 + i * rh, COL.gold, 1, 0); text(d, x + 100, y + 12 + i * rh, COL.ink, 1, 0); });
     return UI.btn(x + w / 2 - 40, y + h - 22, 80, 15, 'Zurück') || kp.Escape;
   },
   // ---------- Texturpakete & Shader ----------
@@ -1200,6 +1274,6 @@ function T_(id) { return T[id]; }
 const leafCols = {};
 function T3col(id) { return leafCols[id] || (leafCols[id] = T[id].map || '#3f8a2e'); }
 
-window.PeckDbg = { R, cam, look, UI, NPC, Weather, spawnEnemy, trySummon, MP, TextIn, texCanvas, TEX_NAMES, TexPacks, ShaderPacks, SHADER_PACKS, makeTemplate, sheetToTextures }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
+window.PeckDbg = { R, cam, look, UI, NPC, Weather, spawnEnemy, makeElite, hurtEnemy, trySummon, MP, TextIn, texCanvas, TEX_NAMES, TexPacks, ShaderPacks, SHADER_PACKS, makeTemplate, sheetToTextures }; window.PeckMain = Main; window.PeckG = G; window.PeckWorld = World; window.PeckR = R;
 Main.boot();
 void WY; void SEA; void addItem; void countItem; void spawnEnemy; void breakBlock; void BOSS_INFO; void QUESTS; void WATER; void IT; void BEAKS; void ARMORS; void WINGS; void UPG;

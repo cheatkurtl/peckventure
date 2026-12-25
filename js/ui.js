@@ -117,7 +117,7 @@ const UI = {
 
   mouseBlocked() {
     if (Main.paused || Main.state !== 'game') return true;
-    if (this.map) return true;
+    if (this.map || Prog.open) return true;
     if (NPC.shop && NPC.layout && this.inRect(...NPC.layout)) return true;
     const L = this.layout;
     if (this.inv && L) {
@@ -157,7 +157,7 @@ const UI = {
     const bw = 60;
     ctx.fillStyle = COL.wood0; ctx.fillRect(15, hy, bw + 2, 6);
     ctx.fillStyle = '#2a1a10'; ctx.fillRect(16, hy + 1, bw, 4);
-    const f = P.sta / wing.sta;
+    const f = Math.min(1, P.sta / Prog.sta(wing.sta));
     ctx.fillStyle = f < 0.25 ? '#e8702a' : f < 0.5 ? '#e8c84a' : '#9ee07a';
     ctx.fillRect(16, hy + 1, Math.round(bw * f), 4);
     ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(16, hy + 1, Math.round(bw * f), 1);
@@ -173,6 +173,9 @@ const UI = {
     };
     ab(5, 'Q', P.tongueCd, 32, 'Zunge');
     ab(56, 'F', P.drumCd, 300, 'Trommeln');
+    ab(127, 'R', P.dashCd || 0, 34, 'Rolle');
+    ab(177, 'C', 0, 1, 'Sturz');
+    if (P.air < 600) { ctx.fillStyle = COL.wood0; ctx.fillRect(15, hy + 6, bw + 2, 3); ctx.fillStyle = '#6ac8ff'; ctx.fillRect(16, hy + 6, Math.round(bw * Math.max(0, P.air) / 600), 2); }
     if (!this.inv) Quests.draw(8, hy + 30);
 
     // Schnellleiste
@@ -190,10 +193,12 @@ const UI = {
     if (this.selNameT > 0 && P.inv[P.sel] && !this.inv) {
       this.selNameT--;
       ctx.globalAlpha = Math.min(1, this.selNameT / 30);
-      text(IT[P.inv[P.sel].id].n, VW / 2, y0 - 10, COL.gold, 1, 1);
+      text(IT[P.inv[P.sel].id].n, VW / 2, y0 - 21, COL.gold, 1, 1);
       ctx.globalAlpha = 1;
     }
 
+    Prog.hud(x0, y0 - 8, tw);
+    if (Wild.trial) { const q = Wild.trial; text('Prüfung · ' + (q.t > 0 ? (q.wave >= 3 ? 'geschafft!' : 'Welle ' + (q.wave + 1) + ' beginnt') : 'Welle ' + q.wave + ' von 3 · noch ' + (q.left || 0)), VW / 2, 14, '#ffb04a', 1, 1, '#000'); }
     // Minikarte + Uhr
     const mw = 112, mh = 70, mx = VW - mw - 6, my = 6;
     ctx.fillStyle = COL.wood0; ctx.fillRect(mx - 3, my - 3, mw + 6, mh + 6);
@@ -222,12 +227,13 @@ const UI = {
     text(clock, ix + 11, iy, COL.ink, 1, 0);
     const bName = BIOMES[World.biome[clamp(Math.floor(ptx), 0, WW - 1)]].n;
     const depth = Math.round(pty - World.surfaceAt(Math.floor(ptx)));
-    text(depth > 6 ? (depth > 130 ? 'Tiefe Höhlen' : 'Unterwelt') + ' · ' + depth + 'm' : bName, mx + mw, iy + 10, COL.dim, 1, 2);
+    const wz = World.wall(clamp(Math.floor(ptx), 0, WW - 1), clamp(Math.floor(pty), 0, WH - 1));
+    text(depth > 6 ? wz === 5 ? 'Mooshöhlen · ' + depth + 'm' : wz === 6 ? 'Kristallgrotte · ' + depth + 'm' : (depth > 130 ? 'Tiefe Höhlen' : 'Unterwelt') + ' · ' + depth + 'm' : bName, mx + mw, iy + 10, COL.dim, 1, 2);
 
     // Bossleiste
     const b = Game.boss;
     if (b && b.state !== 'flee') {
-      const w = Math.min(240, VW - 40), x = Math.round(VW / 2 - w / 2), y = y0 - 26;
+      const w = Math.min(240, VW - 40), x = Math.round(VW / 2 - w / 2), y = y0 - 38;
       ctx.fillStyle = COL.wood0; ctx.fillRect(x - 2, y - 2, w + 4, 10);
       ctx.fillStyle = '#2a0e0c'; ctx.fillRect(x, y, w, 6);
       const f2 = clamp(b.hp / b.maxhp, 0, 1);
@@ -283,9 +289,9 @@ const UI = {
       Snd.play('lvl'); toast('Neu: ' + U.n + '!', COL.gold);
       burst(P.x + P.w / 2, P.y + 6, U.col, 20, 2);
       if (r.u === 'armor') Game.spr = buildPecker(U.col);
-      if (r.u === 'wings') P.sta = U.sta;
+      if (r.u === 'wings') P.sta = Prog.sta(U.sta);
     } else {
-      Game.stats['craft_' + r.o] = 1;
+      Game.stats['craft_' + r.o] = 1; Prog.event('craft');
       const left = addItem(P.inv, r.o, r.n);
       if (left) spawnDrop(r.o, left, P.x, P.y);
       Snd.play('craft');
@@ -447,11 +453,12 @@ const UI = {
     if (World.mapFull) { World.mapG.putImageData(World.mapImg, 0, 0); World.mapFull = false; }
     ctx.drawImage(World.mapCanvas, Math.round(ox), Math.round(oy), Math.round(WW * z), Math.round(WH * z));
     const mark = (tx, ty, col, s) => { ctx.fillStyle = '#000'; ctx.fillRect(Math.round(ox + tx * z) - s - 1, Math.round(oy + ty * z) - s - 1, s * 2 + 3, s * 2 + 3); ctx.fillStyle = col; ctx.fillRect(Math.round(ox + tx * z) - s, Math.round(oy + ty * z) - s, s * 2 + 1, s * 2 + 1); };
+    for (const s of World.sites || []) if (Prog.S && Prog.S.found['s:' + s.t + ':' + s.x]) { mark(s.x, s.y, '#e08aff', 1); if (this.mapZoom > 0) text(SITE_N[s.t], Math.round(ox + s.x * z), Math.round(oy + s.y * z) + 5, '#f0c8ff', 1, 1, '#000'); }
     mark(P.spawnX, P.spawnY, '#ffd76a', 1);
     if (NPC.k) mark(Math.floor((NPC.k.x + 8) / TS), Math.floor(NPC.k.y / TS), '#7fa8e0', 1);
     if (Game.boss) { const c = Bosses.center(Game.boss); mark(c[0] / TS, c[1] / TS, '#ff8a00', 2); }
     if ((Game.frame >> 4) % 2) mark(ptx, pty, '#ff3a3a', 2); else mark(ptx, pty, '#ffffff', 2);
     ctx.restore();
-    text('Mausrad: Zoom   ·   M: schließen   ·   gelb: Schlafplatz   ·   blau: Kuno', VW / 2, VH - pad - 2, COL.dim, 1, 1);
+    text('Mausrad: Zoom   ·   M: schließen   ·   gelb: Schlafplatz   ·   blau: Kuno   ·   lila: Bauwerk', VW / 2, VH - pad - 2, COL.dim, 1, 1);
   },
 };

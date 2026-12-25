@@ -13,6 +13,13 @@ const TIPS = [
   'Eisen bricht nur ein Bernsteinschnabel, Kristall nur ein Eisenschnabel.',
   'Nachts kommen Marder und Fledermäuse aus ihren Verstecken.',
   'Kuno der Kleiber wohnt nahe deinem Startpunkt und tauscht Bernstein gegen nützliche Dinge.',
+  'R macht eine Ausweichrolle: In diesem Moment trifft dich nichts.',
+  'C im Flug: Sturzflug. Je tiefer du fällst, desto stärker der Aufprall.',
+  'Vier Treffer hintereinander: Der vierte ist ein Wuchtpick.',
+  'K öffnet Talente und Aufträge. Jede Stufe bringt einen Punkt.',
+  'In Seen schwimmen Fische. Mit der Zunge (Q) kannst du sie angeln.',
+  'Trommelsteine in Ruinen und Pyramiden rufen drei Wellen herbei.',
+  'Nestriesen sind innen hohl. Oben warten Nester und eine Herzwurzel.',
   'Eine Schlafhöhle legt fest, wo du aufwachst - und nachts kannst du darin (Rechtsklick) bis zum Morgen schlafen.',
 ];
 
@@ -44,11 +51,13 @@ const Pad = {
       else if (lx) { this.aimX = Math.sign(lx) * 30; this.aimY = 6; }
       const P = Game.P;
       mouse.x = P.x + P.w / 2 - Game.camX + this.aimX; mouse.y = P.y + P.h / 2 - Game.camY + this.aimY;
-      const peck = b(7) || b(2), place = b(6) || b(1);
+      const peck = b(7) || b(2), place = b(6);
       if (peck && !mouse.l) mouse.lp = true; mouse.l = peck;
       if (place && !mouse.r) mouse.rp = true; mouse.r = place;
       if (press(3)) kp.KeyQ = true;
       if (press(5)) kp.KeyF = true;
+      if (press(1)) kp.KeyR = true;
+      if (press(11)) kp.KeyC = true;
       if (press(4)) mouse.wheel -= 1;
       if (press(10)) kp.KeyM = true;
     } else {
@@ -113,6 +122,7 @@ const Main = {
       setTimeout(() => toast('Tipp: Tab öffnet Rucksack und Werkbank.', '#c9e88a'), 4000);
     } else Game.P = P;
     Game.spr = buildPecker(ARMORS[Game.P.armor].col);
+    Wild.reset(); Wild.bind(!P);
     Game.camX = Game.P.x - VW / 2; Game.camY = Game.P.y - VH / 2;
     World.explore(Math.floor(Game.P.x / TS), Math.floor(Game.P.y / TS), 22);
     UI.inv = false; UI.map = false; UI.held = null;
@@ -171,7 +181,8 @@ const Main = {
   gameUpdate() {
     const P = Game.P;
     if (kp.Escape) {
-      if (UI.map) UI.map = false;
+      if (Prog.open) Prog.open = false;
+      else if (UI.map) UI.map = false;
       else if (NPC.shop) NPC.shop = false;
       else if (UI.inv) UI.closeInventory(P);
       else { this.paused = !this.paused; this.pauseScreen = 'main'; }
@@ -180,6 +191,7 @@ const Main = {
     if (Game.winShown && !Game.winAck) return;
     if (kp.Tab || kp.KeyI) { if (UI.inv) UI.closeInventory(P); else UI.inv = true; }
     if (kp.KeyM) UI.map = !UI.map;
+    if (kp.KeyK && !UI.inv && !UI.map) { Prog.open = !Prog.open; Snd.play('ui'); }
 
     if (Game.sleepT > 0) {
       Game.sleepT--; Game.frame++;
@@ -198,7 +210,8 @@ const Main = {
 
     NPC.update(P);
     playerUpdate(P);
-    for (const e of Game.enemies.slice()) enemyUpdate(e);
+    if (Wild.hitStop > 0) Wild.hitStop--; else for (const e of Game.enemies.slice()) enemyUpdate(e);
+    Wild.tick(P);
     if (Game.boss) Bosses.update(Game.boss);
     for (const p of Game.projs) projUpdate(p);
     Game.projs = Game.projs.filter(p => p.life > 0);
@@ -223,12 +236,12 @@ const Main = {
     // Kamera mit leichtem Blick Richtung Maus
     const tx = P.x + P.w / 2 - VW / 2 + clamp(mouse.x - VW / 2, -VW / 2, VW / 2) * 0.12;
     const ty = P.y + P.h / 2 - VH / 2 - 8 + clamp(mouse.y - VH / 2, -VH / 2, VH / 2) * 0.1;
-    Game.camX += (tx - Game.camX) * 0.12; Game.camY += (ty - Game.camY) * 0.12;
+    Game.camX += (tx - Game.camX) * 0.12; // über Tage mehr Himmel und Landschaft, unter Tage mittig
+    const sf = World.surf[clamp(Math.floor((Game.P.x + 4) / TS), 0, WW - 1)] * TS; this.lift = (this.lift || 0) + (clamp(1 - (Game.P.y - sf) / 90, 0, 1) * VH * 0.17 - (this.lift || 0)) * 0.05;
+    Game.camY += (ty - this.lift - Game.camY) * 0.12;
     Game.camX = clamp(Game.camX, 0, WW * TS - VW); Game.camY = clamp(Game.camY, -80, WH * TS - VH);
     if (Game.shake > 0) { Game.shake *= 0.86; if (Game.shake < 0.2) Game.shake = 0; }
 
-    const depth = pty - World.surfaceAt(ptx);
-    Snd.setTrack(Game.boss && Game.boss.state !== 'flee' ? 'boss' : depth > 25 ? 'cave' : Sky.isNight(Game.time) ? 'night' : 'day');
     if (++this.autosaveT > 60 * 180) { this.autosaveT = 0; this.save(true); }
   },
   mergeDrops() {
@@ -260,16 +273,22 @@ const Main = {
     const sh = Game.shake;
     const cx = Math.round(Game.camX + (sh ? rnd(-sh, sh) : 0)), cy = Math.round(Game.camY + (sh ? rnd(-sh, sh) : 0));
     const sky = Sky.at(Game.time);
+    const bx = clamp(Math.floor((P.x + 4) / TS), 0, WW - 1), under = P.y / TS > World.surf[bx] + 12;
+    if (Game.frame % 4 === 0) Sky.tickBio(World.biome[bx]);
     Sky.draw(cx, cy, Game.time, Game.frame, SURF_BASE);
+    Wild.drawBirds(Sky.isNight(Game.time));
     Weather.drawSky();
     World.drawTiles(cx, cy, Game.frame);
     for (const d of Game.drops) dropDraw(d, cx, cy);
     NPC.draw(cx, cy, P);
+    Wild.drawCrit(cx, cy);
     for (const e of Game.enemies) enemyDraw(e, cx, cy);
     if (Game.boss) Bosses.draw(Game.boss, cx, cy);
     playerDraw(P, cx, cy);
     for (const p of Game.projs) projDraw(p, cx, cy);
     for (const p of Game.parts) if (!p.glow) partDraw(p, cx, cy);
+    const dayL = clamp((sky.light[0] - 0.24) / 0.7, 0, 1);
+    Wild.drawWater(cx, cy, Game.frame, dayL);
 
     // Licht
     const dyn = [];
@@ -289,7 +308,9 @@ const Main = {
       World.computeLight(cx, cy, sky.light.map(v => v * wf), dyn);
       this.lightT = opts.fx === 0 ? 3 : 2; this.lcx = ltx; this.lcy = lty;
     }
+    if (opts.fx !== 0) Wild.drawRays(cx, Game.time, Weather.rain, under);
     World.drawLight(cx, cy);
+    if (opts.fx !== 0) { Wild.drawGlow(cx, cy, Game.frame, dayL); if (held && held.id === 'fackel' && !P.dead) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true; ctx.globalAlpha = (under ? 0.42 : 0.42 - dayL * 0.34) + Math.sin(Game.frame * 0.21) * 0.02; ctx.drawImage(Wild.glow('255,170,80'), P.x + P.w / 2 - cx - 70, P.y + 4 - cy - 70, 140, 140); ctx.restore(); ctx.imageSmoothingEnabled = false; } }
 
     for (const p of Game.parts) if (p.glow) {
       const a = 0.5 + 0.5 * Math.sin(p.life * 0.15);
@@ -300,6 +321,7 @@ const Main = {
     }
 
     Weather.draw(cx, cy);
+    Wild.vignette();
 
     // Zielkachel
     if (!UI.mouseBlocked() && !P.dead) {
@@ -331,6 +353,7 @@ const Main = {
     if (NPC.shop && !UI.inv) { UI.tip = null; NPC.drawShop(P); UI.drawTooltip(P); }
     if (UI.inv) { UI.drawInventory(P); UI.drawTooltip(P); }
     if (UI.map) UI.drawMap(P);
+    if (Prog.open && Prog.draw(UI, COL)) Prog.open = false;
     if (Game.winShown && !Game.winAck) this.drawVictory();
     if (this.paused) this.drawPause();
   },
@@ -351,16 +374,17 @@ const Main = {
     if (this.pauseScreen === 'options') { if (this.drawOptions()) this.pauseScreen = 'main'; return; }
     if (this.pauseScreen === 'ach') { if (Ach.drawScreen()) this.pauseScreen = 'main'; return; }
     const desk = !!window.peckDesktop;
-    const w = 150, h = desk ? 156 : 137, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
+    const w = 150, h = desk ? 175 : 156, x = Math.round(VW / 2 - w / 2), y = Math.round(VH / 2 - h / 2);
     UI.panel(x, y, w, h, 'Pause');
     const bx = x + 15, bw = w - 30;
     if (UI.btn(bx, y + 12, bw, 15, 'Weiterspielen')) this.paused = false;
-    if (UI.btn(bx, y + 31, bw, 15, 'Steuerung')) this.pauseScreen = 'controls';
-    if (UI.btn(bx, y + 50, bw, 15, 'Optionen')) this.pauseScreen = 'options';
-    if (UI.btn(bx, y + 69, bw, 15, 'Erfolge ' + Ach.count() + '/' + ACH.length)) this.pauseScreen = 'ach';
-    if (UI.btn(bx, y + 88, bw, 15, 'Speichern')) { if (this.save()) toast('Spielstand gespeichert.', '#9ee07a'); }
-    if (UI.btn(bx, y + 111, bw, 15, 'Speichern & Menü')) { this.save(true); this.state = 'menu'; this.screen = 'main'; this.paused = false; Snd.setTrack('menu'); }
-    if (desk && UI.btn(bx, y + 130, bw, 15, 'Spiel beenden')) { this.save(true); window.peckDesktop.quit(); }
+    if (UI.btn(bx, y + 31, bw, 15, 'Talente & Aufträge')) { this.paused = false; Prog.open = true; }
+    if (UI.btn(bx, y + 50, bw, 15, 'Steuerung')) this.pauseScreen = 'controls';
+    if (UI.btn(bx, y + 69, bw, 15, 'Optionen')) this.pauseScreen = 'options';
+    if (UI.btn(bx, y + 88, bw, 15, 'Erfolge ' + Ach.count() + '/' + ACH.length)) this.pauseScreen = 'ach';
+    if (UI.btn(bx, y + 107, bw, 15, 'Speichern')) { if (this.save()) toast('Spielstand gespeichert.', '#9ee07a'); }
+    if (UI.btn(bx, y + 130, bw, 15, 'Speichern & Menü')) { this.save(true); this.state = 'menu'; this.screen = 'main'; this.paused = false; Snd.setTrack('menu'); }
+    if (desk && UI.btn(bx, y + 149, bw, 15, 'Spiel beenden')) { this.save(true); window.peckDesktop.quit(); }
   },
 
   // ---------- Menü ----------
@@ -485,23 +509,26 @@ const Main = {
     const tl = wrapText('Tipp: ' + this.tip, Math.min(VW - 20, 330));
     tl.forEach((l, i) => text(l, VW / 2, VH - 14 - (tl.length - 1 - i) * 9, '#ffe9c0', 1, 1, '#2a1208'));
     ctx.globalAlpha = 1;
-    text('v1.4', 5, 5, 'rgba(255,233,192,0.6)', 1, 0, false);
+    text('v3.0', 5, 5, 'rgba(255,233,192,0.6)', 1, 0, false);
   },
   drawControls() {
     const rows = [
       ['A / D', 'Laufen und hüpfen'], ['Leertaste', 'Springen · in der Luft flattern · halten zum Gleiten'],
       ['W / S', 'Am Stamm festkrallen, hoch- und runterklettern'], ['Linksklick', 'Picken: Blöcke abbauen und angreifen'],
-      ['Rechtsklick', 'Block setzen · Essen und Gegenstände benutzen'], ['Q / Mittelklick', 'Zunge: Beute greifen, Larven und Harz lecken'], ['Gamepad', 'A springen · X/RT picken · B/LT setzen · Y Zunge · RB trommeln'],
+      ['Rechtsklick', 'Block setzen · Essen und Gegenstände benutzen'], ['Q / Mittelklick', 'Zunge: Beute greifen, Larven und Harz lecken'], ['R', 'Ausweichrolle: kurz unverwundbar'], ['C in der Luft', 'Sturzflug mit Aufprallwelle'], ['K', 'Talente und Aufträge'],
+      ['Gamepad', 'A springen · X/RT picken · LT setzen · B rollen'], ['', 'Y Zunge · RB trommeln · rechter Stick drücken: Sturzflug'],
       ['F', 'Trommelwirbel am Stamm: Schockwelle'], ['1-0 / Mausrad', 'Schnellleiste wählen'],
       ['Tab / I', 'Rucksack und Werkbank'], ['M', 'Karte'], ['E', 'Mit Kuno handeln'], ['Esc', 'Pause'],
     ];
-    const w = Math.min(VW - 20, 330), h = rows.length * 12 + 44, x = Math.round(VW / 2 - w / 2), y = Math.round(Math.max(VH * 0.5 - h / 2, 30));
+    const w = Math.min(VW - 10, 100 + Math.max(...rows.map(r => textW(r[1])))), rh = Math.min(12, Math.floor((VH - 62) / rows.length)), h = rows.length * rh + 44, x = Math.round(VW / 2 - w / 2), y = Math.round(Math.max(VH * 0.5 - h / 2, 12));
     UI.panel(x, y, w, h, 'Steuerung');
     rows.forEach(([k, d], i) => {
-      const yy = y + 10 + i * 12, kw = textW(k) + 6;
+      const yy = y + 10 + i * rh, kw = textW(k) + 6;
+      if (k) {
       ctx.fillStyle = COL.wood0; ctx.fillRect(x + 82 - kw, yy - 2, kw, 11);
       ctx.fillStyle = '#d8c4a0'; ctx.fillRect(x + 83 - kw, yy - 1, kw - 2, 9);
       ctx.fillStyle = '#a8906c'; ctx.fillRect(x + 83 - kw, yy + 7, kw - 2, 1);
+      }
       text(k, x + 80 - kw / 2 + 1, yy, '#2a160c', 1, 1, false);
       text(d, x + 88, yy, COL.ink, 1, 0);
     });

@@ -188,7 +188,7 @@ const Bosses = {
   },
   hurt(b, dmg, fromX) {
     if (b.state === 'flee') return;
-    const crit = Math.random() < 0.1; if (crit) dmg = Math.round(dmg * 1.5);
+    const crit = Math.random() < Prog.crit(); if (crit) { dmg = Math.round(dmg * 1.6); Snd.play('crit'); }
     b.hp -= dmg; b.flash = 6;
     const c = this.center(b);
     floatText(c[0], c[1] - 14, dmg, crit ? '#ffe08a' : '#ffffff', crit);
@@ -205,7 +205,7 @@ const Bosses = {
   defeat(b) {
     const c = this.center(b);
     Game.boss = null;
-    Game.bosses[b.kind] = 1;
+    Game.bosses[b.kind] = 1; Prog.gain(260); Prog.event('boss');
     for (let i = 0; i < 4; i++) setTimeout(() => { burst(c[0] + rnd(-20, 20), c[1] + rnd(-15, 15), pick(['#ffe08a', '#ff9a6a', '#f4f1e8']), 16, 3); Snd.play('kill'); }, i * 160);
     shake(10); Snd.play('lvl');
     const D = {
