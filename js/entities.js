@@ -93,7 +93,7 @@ const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h 
 function newPlayer() {
   const P = {
     x: World.spawnX * TS, y: World.spawnY * TS - 4, w: 9, h: 12, vx: 0, vy: 0, face: 1, onGround: false, stepUp: true,
-    cling: false, hp: 100, maxhp: 100, sta: 100, inv: new Array(40).fill(null), sel: 0,
+    cling: false, hp: 100, maxhp: 100, sta: 300, inv: new Array(40).fill(null), sel: 0,
     beak: 0, armor: 0, wings: 0, peckT: 0, peckCd: 0, placeCd: 0, iframes: 0, dead: false, respawnT: 0,
     flapT: 0, coyote: 0, tongue: null, tongueCd: 0, drumT: 0, drumCd: 0, eatCd: 0, hopT: 0, gliding: false,
     spawnX: World.spawnX, spawnY: World.spawnY, failT: 0, stepAnim: 0, dashT: 0, dashCd: 0, dodge: 0, diving: false, air: 600,
@@ -145,7 +145,7 @@ function playerUpdate(P) {
     P.vy = U ? -1.15 : D ? 0.7 : 0;           // aufwärts flinker als abwärts – wie echte Spechte
     if (U && !T[World.get(Math.floor(cx / TS), Math.floor((P.y + 2) / TS))].climb) P.vy = 0;
     P.vx = L ? -0.6 : Rt ? 0.6 : 0;
-    P.sta = Math.min(wing.sta, P.sta + 1.3);   // Stützschwanz: Ausdauer tanken
+    P.sta = Math.min(wing.sta, P.sta + wing.sta * 0.013);   // Stützschwanz: Ausdauer tanken
     P.face = mx < cx ? -1 : 1;
     if (kp.Space) { P.cling = false; P.vy = -3.4; P.vx = L ? -1.8 : Rt ? 1.8 : -P.face * 1.2; Snd.play('jump'); }
     physMove(P, true);
@@ -159,7 +159,7 @@ function playerUpdate(P) {
     P.vy += up ? -0.16 : D ? 0.12 : 0.035; P.vy = clamp(P.vy * 0.95, -1.7, 1.5);
     if (P.dashT > 0) { P.dashT--; P.vx = P.dashDir * 2.8; }
     if (up && !Wild.inWater(cx, P.y + 1)) { P.vy = -3.5; if (P.flapT <= 0) { P.flapT = 14; Snd.play('splash'); } }
-    P.sta = Math.min(wing.sta, P.sta + 0.3);
+    P.sta = Math.min(wing.sta, P.sta + wing.sta * 0.004);
     physMove(P, D);
     if (P.onGround && Math.abs(P.vx) > 0.3) P.hopT++; else P.hopT = 0;
   } else {
@@ -182,7 +182,7 @@ function playerUpdate(P) {
         part(cx - P.face * 4, P.y + 6, -P.face * 0.6, 0.8, '#f4f1e8', 40, { kind: 'feather', grav: 0.02 });
       } else if (P.failT <= 0) { P.failT = 30; Snd.play('fail'); floatText(cx, P.y - 4, 'Außer Atem!', '#ffb070'); }
     }
-    if (P.onGround) P.sta = Math.min(wing.sta, P.sta + 0.9); else if (!P.gliding) P.sta = Math.min(wing.sta, P.sta + 0.08);
+    if (P.onGround) P.sta = Math.min(wing.sta, P.sta + wing.sta * 0.009); else P.sta = Math.min(wing.sta, P.sta + (P.gliding ? 0.15 : 0.08));   // Gleiten erholt
     physMove(P, D);
     if (P.diving && P.onGround) { P.diving = false; Wild.slam(P, Math.max(0, P.y - P.diveY)); }
     else if (P.onGround && !wasGround && prevVy > 3) { burst(cx, P.y + P.h, '#c9b8a0', 6, 1); }

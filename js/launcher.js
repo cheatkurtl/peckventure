@@ -7,7 +7,7 @@ const Launcher = {
   cfg: { fullscreen: true, width: 1280, height: 720, mode: '3d' },
   sizes: [[1280, 720], [1600, 900], [1920, 1080], [1024, 640]],
   news: [
-    ['Version 3.2 - Echter als je zuvor', '#ffd76a'],
+    ['Version 3.2.1 - Dreimal so lange fliegen', '#ffd76a'],
     ['Neue 3D-Scans, viermal so fein', '#f3e3c3'],
     ['Fels, Rinde und Boden mit Tiefe', '#f3e3c3'],
     ['Specht und Tiere neu modelliert', '#f3e3c3'],

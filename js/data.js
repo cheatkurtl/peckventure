@@ -56,9 +56,9 @@ const ARMORS = [
   { n: 'Kristallgefieder', def: 15, col: '#7fe0ff' },
 ];
 const WINGS = [
-  { n: 'Spechtflügel', sta: 100, flap: 22, glide: 1.0, col: '#1c1a22' },
-  { n: 'Flughautschwingen', sta: 140, flap: 17, glide: 0.8, col: '#6b5878' },
-  { n: 'Uhuschwingen', sta: 200, flap: 12, glide: 0.55, col: '#b48a5a' },
+  { n: 'Spechtflügel', sta: 300, flap: 20, glide: 1.0, col: '#1c1a22' },
+  { n: 'Flughautschwingen', sta: 420, flap: 15, glide: 0.8, col: '#6b5878' },
+  { n: 'Uhuschwingen', sta: 600, flap: 11, glide: 0.55, col: '#b48a5a' },
 ];
 const UPG = { beak: BEAKS, armor: ARMORS, wings: WINGS };
 

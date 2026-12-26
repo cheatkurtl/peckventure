@@ -20,7 +20,7 @@ export function newPlayer() {
   const s = World.spawn;
   const P = {
     x: s[0] + 0.5, y: s[1] + 0.05, z: s[2] + 0.5, vx: 0, vy: 0, vz: 0, hw: 0.2, h: 0.5, stepUp: true, onGround: false,
-    yaw: 0, hp: 100, maxhp: 100, sta: 100, food: 20, inv: new Array(40).fill(null), sel: 0,
+    yaw: 0, hp: 100, maxhp: 100, sta: 300, food: 20, inv: new Array(40).fill(null), sel: 0,
     beak: 0, armor: 0, wings: 0, cling: null, peckT: 0, peckCd: 0, tongue: null, tongueCd: 0, drumT: 0, drumCd: 0,
     iframes: 0, dead: false, deadT: 0, spawn: s.slice(), gliding: false, flapT: 0, hopT: 0, target: null, swim: false,
   };
@@ -150,7 +150,7 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
     const sideSpd = 1.6 * side;
     P.vx = tx * sideSpd; P.vz = tz * sideSpd;
     moveEntity(P, dt);
-    P.sta = Math.min(W.sta, P.sta + 0.5);
+    P.sta = Math.min(W.sta, P.sta + W.sta * 0.008);
     // noch am Stamm? Prüfen auf Brusthöhe
     const bx = Math.floor(P.x - C.nx * 0.5), bz = Math.floor(P.z - C.nz * 0.5);
     const yy = Math.floor(P.y + 0.25);
@@ -216,14 +216,14 @@ export function playerUpdate(P, dt, uiBlock, hooks) {
       else { if (!P.failT) { toast('Zu erschöpft zum Flattern.', '#ffb070'); P.failT = 60; } }
     }
     P.gliding = !P.fly && !P.onGround && !P.swim && !P.diving && jumpH && P.vy < 0 && P.flapT <= 0;
-    if (P.gliding) { P.vy = Math.max(P.vy, -1.5 * W.glide); P.sta = Math.max(0, P.sta - 0.03); }
+    if (P.gliding) { P.vy = Math.max(P.vy, -1.5 * W.glide); P.sta = Math.min(W.sta, P.sta + 0.15); }   // Gleiten erholt
     P.vy = Math.max(P.vy, -26);
     const vyBefore = P.vy;
     moveEntity(P, dt);
     if (P.fly && P.onGround && !jumpH) P.fly = false;
     if (P.diving && P.onGround) { P.diving = false; hooks.slam(P, Math.max(0, P.diveY - P.y), BK.dmg); }
     else if (P.onGround && vyBefore < -15) { hurtPlayer(P, Math.max(1, Math.round((-vyBefore - 15) * 4 * Prog.fall())), null); }
-    if (P.onGround || P.swim) P.sta = Math.min(W.sta, P.sta + 0.6);
+    if (P.onGround || P.swim) P.sta = Math.min(W.sta, P.sta + W.sta * 0.009);
     if (ml > 0.1) P.yaw = Math.atan2(mx, mz);
     if (ml > 0.1 && P.onGround) {
       P.hopT++;

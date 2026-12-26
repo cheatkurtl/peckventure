@@ -13,7 +13,7 @@ const PERKS = [
   { id: 'donner', b: 0, max: 3, n: 'Donnertrommel', d: r => 'Trommeln: +' + r * 25 + ' % Schaden, -' + r * 15 + ' % Pause' },
   { id: 'wucht', b: 0, max: 3, n: 'Sturzpick', d: r => 'Sturzflug (C): +' + r * 35 + ' % Wucht' },
   // Zweig 1: Flügel
-  { id: 'lunge', b: 1, max: 5, n: 'Große Lunge', d: r => '+' + r * 12 + ' Ausdauer' },
+  { id: 'lunge', b: 1, max: 5, n: 'Große Lunge', d: r => '+' + r * 36 + ' Ausdauer' },
   { id: 'tempo', b: 1, max: 5, n: 'Schnelle Füße', d: r => '+' + r * 4 + ' % Lauftempo' },
   { id: 'thermik', b: 1, max: 3, n: 'Thermik', d: r => 'Gleiten: ' + r * 10 + ' % weiter und schneller' },
   { id: 'rolle', b: 1, max: 3, n: 'Wendige Rolle', d: r => 'Ausweichrolle (R): -' + r * 18 + ' % Ausdauer' },
@@ -73,7 +73,7 @@ const Prog = {
   rate(n) { return Math.max(3, Math.round(n / (1 + this.r('flink') * 0.07))); },
   crit() { return 0.1 + this.r('auge') * 0.04; },
   taken() { return 1 - this.r('haut') * 0.05; },
-  sta(base) { return base + this.r('lunge') * 12; },
+  sta(base) { return base + this.r('lunge') * 36; },
   speed() { return 1 + this.r('tempo') * 0.04; },
   glide() { return 1 - this.r('thermik') * 0.1; },
   dashCost() { return 24 * (1 - this.r('rolle') * 0.18); },
