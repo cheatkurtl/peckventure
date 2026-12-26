@@ -509,7 +509,7 @@ const Main = {
     const tl = wrapText('Tipp: ' + this.tip, Math.min(VW - 20, 330));
     tl.forEach((l, i) => text(l, VW / 2, VH - 14 - (tl.length - 1 - i) * 9, '#ffe9c0', 1, 1, '#2a1208'));
     ctx.globalAlpha = 1;
-    text('v3.1', 5, 5, 'rgba(255,233,192,0.6)', 1, 0, false);
+    text('v3.2', 5, 5, 'rgba(255,233,192,0.6)', 1, 0, false);
   },
   drawControls() {
     const rows = [

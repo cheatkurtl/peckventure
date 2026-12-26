@@ -201,7 +201,7 @@ export const TexPacks = {
       setTexData(name, d);
     }
     Photos.on = p.id === 'standard';
-    if (R.atlas) R.setAtlas();
+    if (R.atlas) { R.setAtlas(); R.refreshDefs(); }
     clearBlockIcons();
     this.previews = {};
   },

@@ -50,6 +50,19 @@ const RayShader = {
     gl_FragColor = c;
   }`,
 };
+// Letzter Schritt in voller Bildschirmauflösung: rechnet das Bild hoch und schärft es je nach
+// örtlichem Kontrast nach (Kanten ohne Säume), damit Texturen auch bei kleiner Auflösung klar bleiben
+const SharpShader = {
+  uniforms: { tDiffuse: { value: null }, uPx: { value: new THREE.Vector2(1, 1) }, uAmt: { value: 0.5 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uPx; uniform float uAmt; varying vec2 vUv;
+  void main() {
+    vec3 c = texture2D(tDiffuse, vUv).rgb, a = texture2D(tDiffuse, vUv - vec2(0.0, uPx.y)).rgb, b = texture2D(tDiffuse, vUv + vec2(0.0, uPx.y)).rgb, d = texture2D(tDiffuse, vUv - vec2(uPx.x, 0.0)).rgb, e = texture2D(tDiffuse, vUv + vec2(uPx.x, 0.0)).rgb;
+    vec3 mn = min(c, min(min(a, b), min(d, e))), mx = max(c, max(max(a, b), max(d, e)));
+    vec3 w = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-3), 0.0, 1.0)) * mix(-0.06, -0.19, uAmt);
+    gl_FragColor = vec4(clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0), 1.0);
+  }`,
+};
 // Shader-Pakete: Bildlook nach der Farbumwandlung (Werte 0..1)
 const LookShader = {
   uniforms: {
@@ -198,7 +211,36 @@ void main() {
     vec2 w = an.y > 0.5 ? vec2(vWPos.x, -vWPos.z) : an.x > 0.5 ? vec2(Ng.x > 0.0 ? -vWPos.z : vWPos.z, vWPos.y) : vec2(Ng.z > 0.0 ? vWPos.x : -vWPos.x, vWPos.y);
     tuv = vMap < 1.5 ? w * 0.5 : vec2(w.x * 0.5, tuv.y);
   }
+  #ifdef DEEP
+    // Echte Tiefe: Blickstrahl durch das Höhenbild der Oberfläche (steckt in der Deckung, 0.55 … 1)
+    float hSun = 1.0;
+    vec2 gx0 = dFdx(tuv), gy0 = dFdy(tuv);
+    #define HGT(q) (textureGrad(uTex, vec3(q, vLayer), gx0, gy0).a * 2.2222 - 1.2222)
+    if (vMap > 0.5 && vMap < 1.5 && vDist < 11.0) {
+      vec3 a2 = abs(Ng), VV = normalize(cameraPosition - vWPos), sL = uLDir;
+      vec3 Ux = a2.y > 0.5 ? vec3(1.0, 0.0, 0.0) : a2.x > 0.5 ? vec3(0.0, 0.0, -sign(Ng.x)) : vec3(sign(Ng.z), 0.0, 0.0);
+      vec3 Vx = a2.y > 0.5 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+      float fadeP = smoothstep(11.0, 6.0, vDist);
+      vec3 vt = vec3(dot(VV, Ux), dot(VV, Vx), max(dot(VV, Ng), 0.22));
+      vec2 dv = -vt.xy / vt.z * 0.045 * fadeP;
+      float n = mix(10.0, 5.0, vt.z), st = 1.0 / n, d = 0.0, hh = HGT(tuv), pd = 0.0, ph = hh;
+      vec2 q = tuv;
+      for (int i = 0; i < 10; i++) { if (1.0 - d <= hh || d >= 1.0) break; pd = d; ph = hh; d += st; q = tuv + dv * d; hh = HGT(q); }
+      float e0 = (1.0 - pd) - ph, e1 = hh - (1.0 - d);
+      d = mix(pd, d, clamp(e0 / max(e0 + e1, 1e-4), 0.0, 1.0));
+      tuv += dv * d;
+      // kleine Erhebungen werfen Schatten in Richtung Sonne
+      vec3 lt = vec3(dot(sL, Ux), dot(sL, Vx), dot(sL, Ng));
+      if (lt.z > 0.05 && vSky > 0.5) {
+        vec2 ld = lt.xy / max(lt.z, 0.25) * 0.045; float hb = 1.0 - d, o = 0.0;
+        for (int i = 1; i <= 3; i++) { float s = float(i) * 0.22; o = max(o, HGT(tuv + ld * s) - hb - s * 0.9); }
+        hSun = 1.0 - clamp(o * 3.2, 0.0, 0.75) * fadeP;
+      }
+    }
+    vec4 t = textureGrad(uTex, vec3(tuv, vLayer), gx0, gy0);
+  #else
   vec4 t = texture(uTex, vec3(tuv, vLayer));
+  #endif
   #ifdef WATER
     vec2 wuv = vWPos.xz * 0.5 + vec2(uTime * 0.05, uTime * 0.03);
     vec4 t2 = texture(uTex, vec3(fract(wuv), vLayer));
@@ -236,7 +278,12 @@ void main() {
       if (Ng.y > 0.5) N = normalize(vec3(-(hx - h0) / e * 0.22, 1.0, -(hz - h0) / e * 0.22));
       spec = 1.0;
     #else
-      vec3 dp1 = dFdx(vWPos), dp2 = dFdy(vWPos); vec2 du1 = dFdx(tuv), du2 = dFdy(tuv);
+      vec3 dp1 = dFdx(vWPos), dp2 = dFdy(vWPos);
+      #ifdef DEEP
+      vec2 du1 = gx0, du2 = gy0;
+      #else
+      vec2 du1 = dFdx(tuv), du2 = dFdy(tuv);
+      #endif
       // Feine Oberfläche nur in der Nähe, in der Ferne sieht man sie nicht
       if (vDist < 42.0) {
       vec3 p2 = cross(dp2, Ng), p1 = cross(Ng, dp1);
@@ -294,9 +341,12 @@ void main() {
     float foliage = step(0.5, mod(vFlags, 2.0)) + step(3.5, vFlags);
     float ndg = dot(Ng, uLDir);
     float ndl = max(dot(N, uLDir), 0.0) * smoothstep(-0.03, 0.15, ndg);
-    if (foliage > 0.5) ndl = 0.35 + 0.65 * max(dot(N, uLDir), 0.0) * 0.8 + 0.25 * max(-ndg, 0.0);
+    if (foliage > 0.5) ndl = 0.2 + 0.62 * max(dot(N, uLDir), 0.0) + 0.2 * max(-ndg, 0.0);
+    #if defined(DEEP) && !defined(WATER)
+    sunM *= hSun;
+    #endif
     vec3 sunL = uLCol * ndl * sunM;
-    vec3 hemi = uSkyCol * sky * (0.6 + 0.4 * N.y) * 0.58;
+    vec3 hemi = uSkyCol * sky * mix(vec3(0.5, 0.46, 0.38), vec3(0.74, 0.8, 0.9), 0.5 + 0.5 * N.y) * 0.92;
     float aoF = mix(1.0, vShade, 0.35) * vAO;
     vec3 light = (sunL + hemi + uAmb * (0.4 + 0.6 * sky)) * aoF + uTorch * blk * vAO + vec3(uFlash) * sky;
     vec3 col = albedo * light;
@@ -433,7 +483,7 @@ export const R = {
     this.setAtlas();
     this.shadowFrame = 0;
     const mk = (defs, o) => new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: TERRAIN_VS, fragmentShader: TERRAIN_FS, uniforms: this.uniforms, defines: Object.assign(this.hdDefs(), defs) }, o));
-    this.matOp = mk({}, {});
+    this.matOp = mk(this.deepDef(), {});
     this.matCut = mk({ CUT: 1 }, { side: THREE.DoubleSide });
     this.matWat = mk({ WATER: 1 }, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
     // Himmel
@@ -460,13 +510,17 @@ export const R = {
     this.look = new ShaderPass(LookShader);
     this.look.enabled = false;
     this.composer.addPass(this.look);
+    this.sharp = new ShaderPass(SharpShader);
+    this.composer.addPass(this.sharp);
     this.pack = { fog: 1, shadows: false, exposure: 1, bloom: null };
     this.applyOpts();
     addEventListener('resize', () => this.resize());
   },
-  // HD-Stufe: 0 = klassische Pixel-Texturen, 1 = HD 64, 2 = HD 128
+  // HD-Stufe: 0 = klassisch, 1 = HD, 2 = HD+, 3 = Foto (512er-Texturen mit echter Tiefe)
   hdLevel() { return opts.hd3 === undefined ? 2 : opts.hd3; },
-  hdDefs() { const d = { NTEX: TEX_NAMES.length, TXS: '256.0', HTX: this.hd >= 2 ? '0.004' : '0.008' }; if (this.hd > 0) { d.HD = 1; d.SMSZ = (this.smSize || 1024).toFixed(1); } return d; },
+  hdDefs() { const d = { NTEX: TEX_NAMES.length, TXS: (this.texSize || 256).toFixed(1), HTX: this.hd >= 2 ? '0.004' : '0.008' }; if (this.hd > 0) { d.HD = 1; d.SMSZ = (this.smSize || 1024).toFixed(1); } return d; },
+  // echte Tiefe nur für feste Blöcke (Laub, Pflanzen und Wasser haben kein Höhenbild)
+  deepDef() { return this.hd >= 3 && Photos.on && Photos.ready ? { DEEP: 1 } : {}; },
   hdBuildMs: 0,
   // Textur-Array (und bei HD die Normal-Map) neu aufbauen - nach Texturpaket- oder Qualitätswechsel
   setAtlas() {
@@ -476,7 +530,9 @@ export const R = {
     const photo = this.photo = Photos.on && Photos.ready;
     if (MeshOpt.cards !== (photo && this.hd > 0) || MeshOpt.grass !== (photo && this.hd >= 2)) { MeshOpt.cards = photo && this.hd > 0; MeshOpt.grass = photo && this.hd >= 2; this.clearSections(); }
     this.uniforms.uMap.value = photo ? Photos.mode : new Float32Array(count);
-    if (photo) { S = this.hd >= 2 ? 256 : this.hd ? 128 : 64; const r = Photos.get(S); alb = r.albedo; if (this.hd > 0) nrm = r.normal; }
+    // 512er-Fassung bei Bedarf nachladen und danach austauschen
+    if (photo && this.hd >= 3 && !Photos.cache[512]) { if (!Photos.loading) Photos.loading = Photos.init(512).then(ok => { Photos.loading = null; if (ok && this.hd >= 3 && Photos.on && Photos.cache[512]) { this.setAtlas(); this.refreshDefs(); } }); }
+    if (photo) { S = this.hd >= 3 && Photos.cache[512] ? 512 : this.hd >= 2 ? 256 : this.hd ? 128 : 64; const r = Photos.get(S); alb = r.albedo; if (this.hd > 0) nrm = r.normal; }
     else if (this.hd > 0) { S = this.hd >= 2 ? 128 : 64; const r = buildHD(data, TEX_NAMES, TSZ, S); alb = r.albedo; nrm = r.normal; }
     const mkTex = (d, srgb) => {
       const t = new THREE.DataArrayTexture(d, S, S, count);
@@ -494,7 +550,13 @@ export const R = {
     if (nrm) this.nrmTex = mkTex(nrm, false);
     this.uniforms.uTex.value = this.atlas; this.uniforms.uNrm.value = this.nrmTex || this.atlas;
     if (this.depthMat) this.depthMat.uniforms.uTex.value = this.atlas;
+    this.texSize = S;
+    // die 512er-Daten liegen nach dem Hochladen auf der Grafikkarte, im Hauptspeicher werden sie frei
+    if (S === 512) { for (const t of [this.atlas, this.nrmTex]) if (t) { this.renderer.initTexture(t); t.image.data = null; } Photos.drop(512); }
     this.hdBuildMs = Math.round(performance.now() - t0);
+  },
+  refreshDefs() {
+    for (const [m, d] of [[this.matOp, this.deepDef()], [this.matCut, { CUT: 1 }], [this.matWat, { WATER: 1 }]]) if (m) { m.defines = Object.assign(this.hdDefs(), d); m.needsUpdate = true; }
   },
   // Qualitätswechsel zur Laufzeit: Texturen neu, Shader neu übersetzen
   setHD(level) {
@@ -509,7 +571,7 @@ export const R = {
       this.uniforms.uShadowMap.value = this.shadowRT.depthTexture;
     }
     this.setAtlas();
-    for (const [m, d] of [[this.matOp, {}], [this.matCut, { CUT: 1 }], [this.matWat, { WATER: 1 }]]) { m.defines = Object.assign(this.hdDefs(), d); m.needsUpdate = true; }
+    this.refreshDefs();
     this.sky.material.defines = this.hdDefs(); this.sky.material.needsUpdate = true;
     if (this.clouds) this.clouds.visible = level === 0;
   },
@@ -528,11 +590,12 @@ export const R = {
     for (let dz = -rc; dz <= rc; dz++) for (let dx = -rc; dx <= rc; dx++) if (dx * dx + dz * dz <= rc * rc) this.spiral.push([dx, dz, dx * dx + dz * dz]);
     this.spiral.sort((a, b) => a[2] - b[2]);
   },
-  dynScale: 1,
+  dynScale: 1, minScale: /Android|iPhone|iPad/i.test(navigator.userAgent) ? 0.5 : 0.6,
   applyScale() {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * (opts.res3 || 1) * this.dynScale);
-    // die Nachbearbeitung hat eine eigene Auflösung
-    if (this.composer) this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    // gerechnet wird in der kleineren Auflösung, ausgegeben immer in voller
+    const full = Math.min(window.devicePixelRatio, 1);
+    this.renderer.setPixelRatio(full);
+    if (this.composer) this.composer.setPixelRatio(full * (opts.res3 || 1) * this.dynScale);
     this.resize();
   },
   // Automatische Auflösung: hält das Spiel flüssig, wenn die Grafikkarte nicht hinterherkommt
@@ -543,10 +606,10 @@ export const R = {
     this._ft += (Math.min(dtMs, 120) - this._ft) * 0.05;
     if (++this._ftN < 45) return;
     let ns = this.dynScale;
-    if (this._ft > 21) ns = Math.max(0.5, this.dynScale - (this._ft > 36 ? 0.2 : 0.1));
+    if (this._ft > 21) ns = Math.max(this.minScale, this.dynScale - (this._ft > 36 ? 0.2 : 0.1));
     else if (this._ft < 13.5 && this.dynScale < 1) ns = Math.min(1, this.dynScale + 0.05);
     // Reicht das nicht: Sparstufe (Schatten seltener, Anzeige mit halber Rate)
-    if (this._ft > 24 && this.dynScale <= 0.51) this.lite = true;
+    if (this._ft > 24 && this.dynScale <= this.minScale + 0.01) this.lite = true;
     if (ns !== this.dynScale) { this.dynScale = ns; this.applyScale(); this._ftN = 0; }
     else this._ftN = 30;
   },
@@ -554,7 +617,7 @@ export const R = {
     if (!this.renderer) return;
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.composer.setSize(innerWidth, innerHeight);
-    if (this.look) { const v = new THREE.Vector2(); this.renderer.getDrawingBufferSize(v); this.look.uniforms.uRes.value.copy(v); }
+    if (this.look) { const k = this.composer._pixelRatio, w = innerWidth * k, h = innerHeight * k; this.look.uniforms.uRes.value.set(w, h); this.sharp.uniforms.uPx.value.set(1 / w, 1 / h); this.sharp.uniforms.uAmt.value = this.hd === 0 && !this.photo ? 0 : Math.min(1, 0.35 + (1 - this.dynScale * (opts.res3 || 1)) * 1.3); }
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
   },
   buildClouds() {
@@ -582,7 +645,7 @@ export const R = {
     this.sections.clear();
   },
   disposeSection(s) { for (const m of s.meshes) { this.scene.remove(m); m.geometry.dispose(); } s.meshes = []; },
-  makeMesh(d, mat, x, y, z) {
+  makeMesh(d, mat, x, y, z, deco) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(d.pos, 4));
     g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2, true));
@@ -593,7 +656,7 @@ export const R = {
     const m = new THREE.Mesh(g, mat);
     m.position.set(x, y, z); m.updateMatrix();
     m.matrixAutoUpdate = false;
-    if (mat !== this.matWat) m.layers.enable(1);
+    if (mat !== this.matWat && !deco) m.layers.enable(1);
     this.scene.add(m);
     return m;
   },
@@ -606,7 +669,17 @@ export const R = {
     if (d.op) s.meshes.push(this.makeMesh(d.op, this.matOp, x, y, z));
     if (d.cut) s.meshes.push(this.makeMesh(d.cut, this.matCut, x, y, z));
     if (d.wat) { const m = this.makeMesh(d.wat, this.matWat, x, y, z); m.renderOrder = 2; s.meshes.push(m); }
-    s.cx = cx; s.cz = cz;
+    // Blattbüschel und Halme als eigene Netze: nur in der Nähe zeichnen, ohne Schattenwurf
+    s.deco = [];
+    for (const [q, r] of [[d.tuft, 52], [d.halm, 38]]) if (q) { const m = this.makeMesh(q, this.matCut, x, y, z, true); m.userData.far = r + CS * 0.87; s.meshes.push(m); s.deco.push(m); }
+    s.cx = cx; s.cy = cy; s.cz = cz;
+  },
+  cullDeco(cam) {
+    const k = this.lite ? 0.6 : 1;
+    for (const s of this.sections.values()) if (s.deco && s.deco.length) {
+      const dx = (s.cx + 0.5) * CS - cam.x, dy = (s.cy + 0.5) * CS - cam.y, dz = (s.cz + 0.5) * CS - cam.z, d = dx * dx + dy * dy + dz * dz;
+      for (const m of s.deco) m.visible = d < (m.userData.far * k) ** 2;
+    }
   },
   updateChunks(px, pz, force) {
     const pcx = Math.floor(px / CS), pcz = Math.floor(pz / CS);
@@ -668,8 +741,8 @@ export const R = {
     this.uniforms.uSkyCol.value.copy(sk);
     this.uniforms.uAmb.value.setRGB(0.055, 0.06, 0.085).multiplyScalar(1 + day * 1.5);
     this.uniforms.uFogCol.value.copy(hor).lerp(zen, 0.18);
-    this.hemi.intensity = 0.3 + day * 0.8 * wd; this.hemi.color.copy(sk);
-    this.sun.intensity = day * 1.3 * wd; this.sun.position.copy(camPos).addScaledVector(sd, 50); this.sun.target.position.copy(camPos);
+    this.hemi.intensity = 0.7 + day * 1.5 * wd; this.hemi.color.copy(sk);
+    this.sun.intensity = day * 2.9 * wd; this.sun.position.copy(camPos).addScaledVector(sd, 50); this.sun.target.position.copy(camPos);
     this.sky.position.copy(camPos);
     if (this.grade) this.grade.uniforms.uWarm.value = dusk;
     this.shadowStrength = THREE.MathUtils.clamp(sd.y * 4, 0, 1) * (1 - weatherDark * 0.9);
@@ -760,6 +833,7 @@ export const R = {
       this.clouds.position.set(Math.round((camPos.x - ox) / sp) * sp + ox, 132, Math.round(camPos.z / sp) * sp);
       this.clouds.material.color.copy(this.skyU.uHorizon.value).lerp(this.uniforms.uSkyCol.value, 0.5).multiplyScalar(0.92);
     }
+    this.cullDeco(camPos);
     this.renderShadows(camPos);
     this.updateRays(camPos);
     this.composer.render();

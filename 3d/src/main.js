@@ -53,7 +53,7 @@ addEventListener('keydown', e => {
   TextIn.val[k] = v;
 });
 
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 const DESKTOP = !!window.peckDesktop;
 // Welt öffnen: am PC über den Desktop-Prozess, am Handy über das native PeckNet-Plugin
 const HostNet = {
@@ -377,9 +377,9 @@ export const Main = {
   async boot() {
     AnimalSync.init();
     // 2.7: realistische HD-Grafik als Standard (Handy: HD 64 ohne Schatten)
-    if (opts.gfxV !== 27) { opts.gfxV = 27; Object.assign(opts, IS_MOBILE ? { hd3: 1 } : { hd3: 2, shadows3: true }); saveOpts(); }
+    if (opts.gfxV !== 32) { opts.gfxV = 32; Object.assign(opts, IS_MOBILE ? { hd3: opts.hd3 === undefined ? 1 : opts.hd3 } : { hd3: 3, shadows3: true }); saveOpts(); }
     resize();
-    await Photos.init();
+    await Photos.init(opts.hd3 >= 3 ? 512 : 256);
     R.init(document.getElementById('gl'));
     G.scene = R.scene;
     Parts.init(R.scene);
@@ -1143,11 +1143,11 @@ export const Main = {
     UI.panel(x, y, w, h, 'Optionen');
     let yy = y + 14;
     const row = (l) => { text(l, x + 12, yy, COL.ink, 1, 0); };
-    const PRE = [['Niedrig', { rd3: 64, res3: 0.75, bloom3: false, shadows3: false, hd3: 0 }], ['Mittel', { rd3: 96, res3: 1, bloom3: true, shadows3: false, hd3: 1 }], ['Hoch', { rd3: 128, res3: 1, bloom3: true, shadows3: true, hd3: 2 }], ['Ultra', { rd3: 192, res3: 1, bloom3: true, shadows3: true, hd3: 2 }]];
+    const PRE = [['Niedrig', { rd3: 64, res3: 0.75, bloom3: false, shadows3: false, hd3: 0 }], ['Mittel', { rd3: 96, res3: 1, bloom3: true, shadows3: false, hd3: 1 }], ['Hoch', { rd3: 128, res3: 1, bloom3: true, shadows3: true, hd3: 2 }], ['Ultra', { rd3: 192, res3: 1, bloom3: true, shadows3: true, hd3: 3 }]];
     const cur = PRE.findIndex(([, o]) => Object.keys(o).every(k => (opts[k] === undefined ? { rd3: 96, res3: 1, bloom3: true, shadows3: false, hd3: 2 }[k] : opts[k]) === o[k]));
     row('Grafikstufe'); if (UI.btn(x + 120, yy - 3, 120, 13, cur < 0 ? 'Eigene' : PRE[cur][0])) { Object.assign(opts, PRE[(cur + 1) % PRE.length][1]); R.dynScale = 1; R.applyOpts(); R.setHD(opts.hd3); } yy += 17;
-    const HDN = ['Pixel (schnell)', 'HD 64', 'HD 128 realistisch'];
-    row('Texturen'); if (UI.btn(x + 120, yy - 3, 120, 13, HDN[R.hd])) { opts.hd3 = (R.hd + 1) % 3; R.setHD(opts.hd3); } yy += 17;
+    const HDN = ['Einfach (schnell)', 'Mittel', 'Fein', 'Foto mit Tiefe'];
+    row('Texturen'); if (UI.btn(x + 120, yy - 3, 120, 13, HDN[R.hd])) { opts.hd3 = (R.hd + 1) % 4; R.setHD(opts.hd3); } yy += 17;
     row('Musik'); opts.music = UI.slider(x + 120, yy + 2, 120, opts.music, 'mu'); yy += 16;
     row('Effekte'); opts.sfx = UI.slider(x + 120, yy + 2, 120, opts.sfx, 'sf'); yy += 16;
     row('Mausempfindlichkeit'); opts.sens3 = 0.3 + UI.slider(x + 120, yy + 2, 120, ((opts.sens3 || 1) - 0.3) / 2.2, 'se') * 2.2; yy += 16;

@@ -103,8 +103,11 @@ Seit 2.8 hat die Welt keinen Rand mehr: Wälder, Berge, Moore und Seen entstehen
 
 ## Grafik (3D)
 
-Seit 3.1 sieht Peckventure standardmäßig aus wie aus echten Fotos gebaut:
-- **Foto-Texturen** (256 px) für Rinde, Erde, Gras, Fels, Sand, Schnee, Holz, Ziegel und Laub, mit Relief (Normal-Maps) und Glanz aus denselben Aufnahmen. Sie laufen über Blockgrenzen hinweg, damit kein Kachelmuster entsteht
+Peckventure sieht in 3D standardmäßig aus wie aus echten Fotos gebaut:
+- **Foto-Texturen** (512 px, aus 3D-Scans echter Oberflächen) für Rinde, Erde, Gras, Fels, Sand, Schnee, Holz, Ziegel und Laub, mit Relief (Normal-Maps) und Glanz aus denselben Aufnahmen. Sie laufen über Blockgrenzen hinweg, damit kein Kachelmuster entsteht
+- **Echte Tiefe:** Steine, Rinde und Erde ragen in der Nähe sichtbar heraus und werfen kleine Schatten (Texturstufe *Foto mit Tiefe*)
+- **Specht und Tiere** mit runden Körpern, Federn, Fell und Stacheln
+- **Nachschärfen:** Sinkt die Auflösung automatisch, bleibt das Bild trotzdem klar
 - **Buschige Baumkronen** mit abstehenden Blättern und **kurzes Gras** auf Wiesen
 - Der frühere Look bleibt als Texturpaket *Gemalt* wählbar
 - **Sonnenlicht** mit weichen Schatten (auch von Tieren und Figuren), Glanzlichtern und Mondlicht in der Nacht
@@ -118,8 +121,8 @@ Unter *Optionen → Grafikstufe* gibt es *Niedrig* (kleine Texturen, schnell), *
 ### Quellen der Foto-Texturen
 
 Alle Fotos stehen unter [CC0](https://creativecommons.org/publicdomain/zero/1.0/) (frei nutzbar). Danke an die Fotografen!
-- [Poly Haven](https://polyhaven.com/textures): leafy_grass, brown_mud_dry, brown_mud_02, forest_leaves_02, bark_willow_02, pine_bark, sakura_bark, bark_brown_02, weathered_brown_planks, rock_boulder_dry, rock_face_03, mossy_rock, ganges_river_pebbles, sand_01, snow_02, medieval_red_brick, stone_brick_wall_001, mossy_cobblestone, sandstone_blocks_05
-- [ambientCG](https://ambientcg.com): LeafSet014, LeafSet016, LeafSet019, LeafSet022, LeafSet027, Foliage001, Foliage006
+- [Poly Haven](https://polyhaven.com/textures): weathered_brown_planks, rock_boulder_dry, forest_ground_04, brown_mud_leaves_01, leafy_grass, bark_willow_02, rock_face_03, ganges_river_pebbles, brown_mud_02, pine_bark, sakura_bark, raw_plank_wall, brown_mud_dry, castle_brick_02_red, stone_brick_wall_001, mossy_cobblestone, sandstone_blocks_05, sand_01
+- [ambientCG](https://ambientcg.com): Bark009, Bark014, Bark016, Foliage001, Foliage006, Foliage008, Ground037, Ground080, Ice003, LeafSet014, LeafSet016, LeafSet019, LeafSet022, LeafSet027, Rock050, Rock063, Snow014
 
 Daraus baut `3d/tools/photos.sh` die fertigen Kacheln in `3d/assets/`. Blumen, Pilze, Truhen, Erze und Ähnliches werden dort passend dazu berechnet.
 

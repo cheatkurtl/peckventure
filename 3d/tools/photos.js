@@ -2,16 +2,18 @@
 //  PECKVENTURE 3D – baut die Foto-Texturen (3d/assets/)
 //  Aufruf: sh 3d/tools/photos.sh <Ordner Poly Haven> <Ordner ambientCG>
 //  Quellen (alle CC0): polyhaven.com und ambientcg.com, Liste in README.md
-//  Gerechnet wird mit 512 px je Kachel, gespeichert mit 256 px.
+//  Gespeichert wird mit 512 px je Kachel (Fotos: 2 Blöcke breit). Bei Fotos über 2 Blöcke steckt
+//  die Höhe in der Deckung (0,55 … 1), daraus macht der Shader echte Tiefe.
 // ============================================================
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { TEX_NAMES, TSZ, buildAtlasData } from '../src/textures.js';
 import { buildHD } from '../src/hdtex.js';
 
-const [PH, ACG, OUT, PART] = process.argv.slice(2), PARTS = 3;
-const W = 512, S = 256, N = W * W;
+const [PH, ACG, OUT, PART] = process.argv.slice(2), PARTS = Math.max(3, Math.min(5, os.cpus().length - 2));
+const W = 512, S = 512, N = W * W;
 let seed = 1;
 const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const rr = (a, b) => a + rnd() * (b - a);
@@ -31,8 +33,8 @@ const raw = (f, vf) => ff(['-i', f, '-vf', vf, '-frames:v', '1', '-f', 'rawvideo
 
 // ---------- Leinwand: Farbe, Deckung, Normale, Glanz, Höhe ----------
 class Tile {
-  constructor() { this.c = new Float32Array(N * 3); this.a = new Float32Array(N); this.nx = new Float32Array(N); this.ny = new Float32Array(N); this.g = new Float32Array(N); this.z = new Float32Array(N).fill(-1e9); }
-  copy() { const t = new Tile(); for (const k of ['c', 'a', 'nx', 'ny', 'g', 'z']) t[k].set(this[k]); return t; }
+  constructor() { this.c = new Float32Array(N * 3); this.a = new Float32Array(N); this.nx = new Float32Array(N); this.ny = new Float32Array(N); this.g = new Float32Array(N); this.z = new Float32Array(N).fill(-1e9); this.h = null; }
+  copy() { const t = new Tile(); for (const k of ['c', 'a', 'nx', 'ny', 'g', 'z']) t[k].set(this[k]); if (this.h) t.h = this.h.slice(); return t; }
   put(i, c, nx, ny, g, a = 1) { this.c[i * 3] = c[0]; this.c[i * 3 + 1] = c[1]; this.c[i * 3 + 2] = c[2]; this.nx[i] = nx; this.ny[i] = ny; this.g[i] = g; this.a[i] = a; }
   get(i) { return [this.c[i * 3], this.c[i * 3 + 1], this.c[i * 3 + 2]]; }
   each(f) { for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) f(x, y, y * W + x); return this; }
@@ -44,8 +46,15 @@ function photo(id, crop) {
   const key = id + (crop || '');
   if (!cache[key]) {
     const vf = (crop ? 'crop=' + crop + ',' : '') + `scale=${W}:${W}:flags=area`;
-    const d = raw(path.join(PH, id + '_diff.jpg'), vf), n = raw(path.join(PH, id + '_nor.jpg'), vf), r = raw(path.join(PH, id + '_rough.jpg'), vf);
+    // Großbuchstabe am Anfang = ambientCG, sonst Poly Haven
+    const A = /^[A-Z]/.test(id), f = (a, b) => A ? path.join(ACG, id, id + '_1K-JPG_' + b + '.jpg') : path.join(PH, id + '_' + a + '.jpg'), opt = q => fs.existsSync(q) ? raw(q, vf) : null;
+    const d = raw(f('diff', 'Color'), vf), n = raw(f('nor', 'NormalGL'), vf), r = raw(f('rough', 'Roughness'), vf), hh = opt(f('disp', 'Displacement'));
     const t = new Tile();
+    if (hh) { // Höhe auf 0..1 spreizen, Ausreißer kappen
+      const hist = new Uint32Array(256); for (let i = 0; i < N; i++) hist[hh[i * 3]]++;
+      let lo = 0, hi = 255, s = 0; while ((s += hist[lo]) < N * 0.01) lo++; s = 0; while ((s += hist[hi]) < N * 0.01) hi--;
+      t.h = new Float32Array(N); for (let i = 0; i < N; i++) t.h[i] = cl((hh[i * 3] - lo) / Math.max(24, hi - lo));
+    }
     for (let i = 0; i < N; i++) t.put(i, [d[i * 3], d[i * 3 + 1], d[i * 3 + 2]], n[i * 3] / 127.5 - 1, n[i * 3 + 1] / 127.5 - 1, 1 - r[i * 3] / 255);
     cache[key] = t;
   }
@@ -74,6 +83,17 @@ function grade(t, target, o = {}) {
     const c = t.get(i), l = Math.max(2, L[i] - (B[i] - Lm) * flat), f = Math.pow(l / Lm, con);
     const o3 = [0, 1, 2].map(k => { const ch = (c[k] / m[k]) / (L[i] / Lm || 1); return cl(T[k] * f * (1 + (ch - 1) * chroma), 0, 250); });
     t.put(i, o3, t.nx[i] * rel, t.ny[i] * rel, cl(gmin + t.g[i] * gloss));
+  }
+  return t;
+}
+// Echte Fotofarben behalten: nur Helligkeit und Farbstich sanft (Anteil amt) zur Zielfarbe ziehen
+function nat(t, target, amt = 0.4, o = {}) {
+  const { con = 1, flat = 0.45, rel = 1.3, gloss = 0.45, gmin = 0.02, sat = 1, cav = 0.3 } = o, T = hx(target), m = [0, 0, 0], L = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const c = t.get(i); for (let k = 0; k < 3; k++) m[k] += c[k] / N; L[i] = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; }
+  const Lm = m[0] * 0.3 + m[1] * 0.59 + m[2] * 0.11, B = blurL(L, W >> 3), g = [0, 1, 2].map(k => 1 + (T[k] / m[k] - 1) * amt);
+  for (let i = 0; i < N; i++) {
+    const c = t.get(i), l = Math.max(1, L[i]), f = Math.max(2, l - (B[i] - Lm) * flat) / l * Math.pow(l / Lm, con - 1) * (t.h ? 1 - cav + cav * Math.min(1, t.h[i] * 1.6) : 1);
+    t.put(i, [0, 1, 2].map(k => cl((l + (c[k] - l) * sat) * g[k] * f, 0, 250)), t.nx[i] * rel, t.ny[i] * rel, cl(gmin + t.g[i] * gloss));
   }
   return t;
 }
@@ -139,7 +159,7 @@ function foliage(ids, tints, { n = 150, h = [95, 135], holes = 0.0, bg = null, p
   const t = new Tile(), sp = ids.flatMap(sprites);
   if (bg) { const k = fbm(6, 77, 3); t.each((x, y, i) => { if (k(x, y) > holes) t.put(i, mul(hx(bg), 0.7 + k(x, y) * 0.6), 0, 0, 0.02); }); }
   for (let i = 0; i < n; i++) {
-    const d = i / n, sh = 0.34 + 0.72 * Math.pow(d, 0.85), T = tints[Math.floor(rnd() * tints.length)], rc = recolor(hx(T), 0.75), v = rr(0.86, 1.12);
+    const d = i / n, sh = 0.26 + 0.66 * Math.pow(d, 0.9), T = tints[Math.floor(rnd() * tints.length)], rc = recolor(hx(T), 0.7), v = rr(0.8, 1.16);
     leaf(t, sp[Math.floor(rnd() * sp.length)], rr(0, W), rr(0, W), rr(0, 6.283), rr(h[0], h[1]), c => mul(rc(c), sh * v), i, { tile: true, tilt: [rr(-0.35, 0.35), rr(-0.25, 0.45)], g: 0.22 });
   }
   if (pick) pick(t, n);
@@ -150,7 +170,7 @@ function foliage(ids, tints, { n = 150, h = [95, 135], holes = 0.0, bg = null, p
 }
 const crossPlant = f => () => { const t = new Tile(); f(t); return t; };
 // Halme aus Fotos, von unten aufgefächert
-function blades(t, n, tint, hh, spread = 0.5, ids = ['Foliage001', 'Foliage006']) {
+function blades(t, n, tint, hh, spread = 0.5, ids = ['Foliage001', 'Foliage006', 'Foliage008']) {
   const sp = ids.flatMap(sprites).filter(s => s.h / s.w > 4.2);
   for (let i = 0; i < n; i++) { const x = rr(60, W - 60), a = (x / W - 0.5) * spread * 1.6 + rr(-0.22, 0.22), h = rr(hh[0], hh[1]), sh = 0.6 + 0.5 * i / n, rc = recolor(hx(tint[Math.floor(rnd() * tint.length)]), 0.7); leaf(t, sp[Math.floor(rnd() * sp.length)], x, W + 8, a, h, (c, px, py) => mul(rc(c), sh * (0.55 + 0.5 * cl((W - py) / (h * 0.7)))), i, { ax: 0.5, ay: 1, wide: 1.05, g: 0.2, tilt: [a * 0.5, 0.15] }); }
 }
@@ -162,13 +182,13 @@ function shrub(t, id, tints, n, rx = 215, ry = 220, cy = 290, h = [80, 115]) {
 }
 // Seitenfläche: unten Erde, oben Überhang aus Gras, Schnee oder Moos (2 Blöcke breit, 1 hoch)
 function side(baseId, baseCol, top, o) {
-  const t = grade(photo(baseId, '1024:512:0:200'), baseCol, o.base || {}), tp = top.copy(), k = fbm(8, 31, 3), H = new Float32Array(N), len = new Float32Array(W);
+  const t = nat(photo(baseId, '1024:512:0:200'), baseCol, 0.4, o.base || {}), tp = top.copy(), k = fbm(8, 31, 3), H = new Float32Array(N), len = new Float32Array(W);
   for (let x = 0; x < W; x++) len[x] = o.len * (0.7 + 0.6 * k(x, 40));
   if (o.blades) {
     // einzelne Halme hängen über die Kante
     const z = new Float32Array(N);
-    for (let b = 0; b < 620; b++) {
-      const x = rr(0, W), l = len[x | 0] * rr(0.55, 1.5) + 10, bend = rr(-14, 14), w = rr(2.2, 4.6), v = rr(0.62, 1.12), col = tp.get(wr((rnd() * W) | 0) * W + ((rnd() * W) | 0)), base = mix(hx(o.col), col, 0.5);
+    for (let b = 0; b < 1500; b++) {
+      const x = rr(0, W), l = len[x | 0] * rr(0.55, 1.5) + 10, bend = rr(-12, 12), w = rr(1.1, 2.6), v = rr(0.62, 1.12), col = tp.get(wr((rnd() * W) | 0) * W + ((rnd() * W) | 0)), base = mix(hx(o.col), col, 0.5);
       for (let y = 0; y < l; y++) { const u = y / l, cx = x + bend * u * u, ww = w * (1 - u * u); for (let q = Math.floor(cx - ww); q <= cx + ww; q++) { const i = y * W + wr(q); if (b < z[i]) continue; z[i] = b; const e = (q - cx) / (ww + 0.5); t.put(i, mul(base, v * (1.05 - 0.4 * u) * (1 - 0.25 * Math.abs(e))), e * 0.5, 0.15, 0.08); H[i] = 1; } }
     }
   } else t.each((x, y, i) => { const e = len[x] - y; if (e > 0) { const f = sm(0, 16, e); const c = tp.get(i); t.put(i, mul(c, 0.8 + 0.2 * f), tp.nx[i], tp.ny[i] - (1 - f) * 0.7, tp.g[i]); H[i] = 1; } });
@@ -178,7 +198,7 @@ function side(baseId, baseCol, top, o) {
 }
 // Baumscheibe mit Jahresringen, außen Rinde
 function rings(woodCol, darkCol, barkId, barkCol) {
-  const bark = grade(photo(barkId, '512:512:0:0'), barkCol), t = grade(photo('weathered_brown_planks', '256:256:300:60'), woodCol, { con: 0.45, chroma: 0.2, rel: 0.3 }), n = fbm(4, 9, 4), n2 = fbm(16, 5, 3), dk = hx(darkCol), wd = hx(woodCol);
+  const bark = nat(photo(barkId, '512:512:0:0'), barkCol, 0.5), t = grade(photo('weathered_brown_planks', '256:256:300:60'), woodCol, { con: 0.45, chroma: 0.2, rel: 0.3 }), n = fbm(4, 9, 4), n2 = fbm(16, 5, 3), dk = hx(darkCol), wd = hx(woodCol);
   const H = new Float32Array(N);
   t.each((x, y, i) => {
     const a = x - 250, b = y - 262, an = Math.atan2(b, a), d = Math.hypot(a, b) + (n(x, y) - 0.5) * 46, e = Math.max(Math.abs(x - 255.5), Math.abs(y - 255.5)) + (n2(x, y) - 0.5) * 20;
@@ -199,13 +219,13 @@ function twigs(t, n, cols, f, tile) { for (let i = 0; i < n; i++) { const [x, y,
 
 // ---------- Rezepte: Name → [Abbildung, Funktion] ----------
 // Abbildung: 0 = eine Kachel je Block, 1 = über 2 Blöcke in Weltkoordinaten, 2 = waagrecht über 2 Blöcke
-const stone = () => grade(photo('rock_boulder_dry'), '#8b8984', { con: 1.25, chroma: 0.5, flat: 0.5, rel: 1.4 });
-const dirt = () => grade(photo('brown_mud_dry'), '#7d5c40', { con: 1.05, chroma: 0.7, rel: 1.2 });
-const grass = () => grade(photo('leafy_grass'), '#6a8a3a', { con: 1.2, chroma: 0.75, flat: 0.8, rel: 1.3, gloss: 0.3 });
-const swamp = () => grade(photo('forest_leaves_02'), '#5c6236', { con: 1.2, chroma: 0.8, rel: 1.3, gloss: 0.5 });
-const snow = () => grade(photo('snow_02'), '#e6ecf4', { con: 0.75, chroma: 0.3, flat: 0.8, rel: 1.6, gloss: 0.6 });
+const stone = () => nat(photo('rock_boulder_dry'), '#8b8984', 0.5, { con: 1.2, rel: 1.4 });
+const dirt = () => nat(photo('forest_ground_04'), '#74583f', 0.5, { con: 1.1, rel: 1.3 });
+const grass = () => nat(photo('Ground037'), '#5e6c38', 0.65, { con: 1.2, flat: 0.35, rel: 1.4, gloss: 0.3, sat: 0.82 });
+const swamp = () => nat(photo('brown_mud_leaves_01'), '#585c36', 0.4, { con: 1.05, flat: 0.3, gloss: 0.6 });
+const snow = () => nat(photo('Snow014'), '#bcc4cf', 0.9, { con: 0.9, flat: 0.5, rel: 1.6, gloss: 0.7, cav: 0.1 });
 const glowmoss = () => { const t = grade(photo('leafy_grass'), '#1f6a62', { con: 1.3, chroma: 0.3, rel: 1.4 }), n = noise(48, 4); for (let i = 0; i < 170; i++) ball(t, rr(0, W), rr(0, W), rr(2, 4.5), rr(2, 4.5), hx('#8ff8e0'), 0, 0.4, 0, true); void n; return t; };
-const plankG = (col, o = {}) => grade(photo('weathered_brown_planks'), col, Object.assign({ con: 1.1, chroma: 0.55, flat: 0.35, rel: 1.6, gloss: 0.5 }, o));
+const plankG = (col, o = {}, id = 'weathered_brown_planks') => nat(photo(id), col, 0.65, Object.assign({ flat: 0.3, rel: 1.6, gloss: 0.5 }, o));
 const HD = {}; { const { data } = buildAtlasData(), r = buildHD(data, TEX_NAMES, TSZ, S); TEX_NAMES.forEach((n, i) => { HD[n] = i; }); HD._ = r; }
 // alte, berechnete Textur als Ausgangsbild
 const old = name => () => { const t = new Tile(), o = HD[name] * S * S * 4; t.each((x, y, i) => { const k = o + ((S - 1 - (y >> 1)) * S + (x >> 1)) * 4; t.put(i, [HD._.albedo[k], HD._.albedo[k + 1], HD._.albedo[k + 2]], HD._.normal[k] / 127.5 - 1, HD._.normal[k + 1] / 127.5 - 1, HD._.normal[k + 3] / 255, HD._.albedo[k + 3] / 255); }); return t; };
@@ -215,49 +235,49 @@ const shrineSide = lit => () => { const t = slab('#8d877a'), c = lit ? hx('#ffd9
 const ST = stone();
 // Risse beim Abbauen: gezackte Linien von der Mitte aus
 const cracks = k => () => { const t = new Tile(); seed = 4711; const go = (x, y, a, l, r, d) => { for (let s = 0; s < l; s++) { const b = a + rr(-0.75, 0.75), q = [x + Math.cos(b) * 26, y + Math.sin(b) * 26]; rod(t, [x, y], q, r, r * 0.85, [18, 15, 13], 0, 0); x = q[0]; y = q[1]; r *= 0.88; if (d < 2 && rnd() < 0.4) go(x, y, a + (rnd() < 0.5 ? 1 : -1) * rr(0.6, 1.1), l - s - 1, r * 0.8, d + 1); } }; for (let i = 0; i < 4 + k * 2; i++) go(256, 256, i * 2.4, 3 + k * 2.6, 5 + k * 1.6, 0); return t; };
-const G1 = ['#5f8f35', '#6fa23e', '#4d7a2c'], T3C = {
+const G1 = ['#587634', '#66843c', '#48622c'], T3C = {
   crack0: [0, cracks(0)], crack1: [0, cracks(1)], crack2: [0, cracks(2)], crack3: [0, cracks(3)],
-  dirt: [1, dirt], grass_top: [1, grass], stone: [1, stone], sand: [1, () => grade(photo('sand_01'), '#d9c495', { con: 0.9, chroma: 0.5, flat: 0.8, rel: 1.1 })],
-  grass_side: [2, () => side('brown_mud_dry', '#7d5c40', grass(), { len: 92, blades: true, col: '#688a38' })],
-  deeprock: [1, () => grade(photo('rock_face_03'), '#55555e', { con: 1.3, chroma: 0.35, rel: 1.5, gloss: 0.5 })],
+  dirt: [1, dirt], grass_top: [1, grass], stone: [1, stone], sand: [1, () => nat(photo('Ground080'), '#c4ae82', 0.6, { rel: 1.0, flat: 0.95, con: 0.75, cav: 0.06 })],
+  grass_side: [2, () => side('forest_ground_04', '#74583f', grass(), { len: 80, blades: true, col: '#62762f' })],
+  deeprock: [1, () => nat(photo('Rock050'), '#55555c', 0.6, { con: 1.25, rel: 1.5, gloss: 0.5 })],
   bedrock: [1, () => grade(photo('rock_face_03'), '#2c2a30', { con: 1.6, chroma: 0.2, rel: 2, gloss: 0.3 })],
-  gravel: [1, () => grade(photo('ganges_river_pebbles'), '#86807a', { con: 1.05, chroma: 0.9, flat: 0.4, rel: 1.3 })],
-  mud: [1, () => grade(photo('brown_mud_02'), '#4e3d2f', { con: 1.1, chroma: 0.6, rel: 1.4, gloss: 1.1, gmin: 0.12 })],
+  gravel: [1, () => nat(photo('ganges_river_pebbles'), '#86807a', 0.5)],
+  mud: [1, () => nat(photo('brown_mud_02'), '#4e3d2f', 0.5, { con: 1.1, rel: 1.4, gloss: 1.1, gmin: 0.12 })],
   clay: [1, () => grade(photo('brown_mud_02'), '#a39a94', { con: 0.55, chroma: 0.4, rel: 1, gloss: 0.5 })],
-  snow: [1, snow], snow_side: [2, () => side('brown_mud_dry', '#7d5c40', snow(), { len: 130 })],
-  ice: [1, () => { const t = grade(photo('rock_boulder_dry'), '#9cc6e4', { con: 0.35, chroma: 0.15, rel: 0.35, gloss: 0.2, gmin: 0.8 }), n = fbm(3, 8, 4), m = fbm(4, 18, 4); t.each((x, y, i) => { const v = Math.min(Math.abs(n(x, y) - 0.5), Math.abs(m(x, y) - 0.47)); if (v < 0.007) t.put(i, mix(t.get(i), [236, 248, 255], 0.7 * (1 - v / 0.007)), t.nx[i], t.ny[i], 0.6); }); return t; }],
-  oak_side: [1, () => grade(photo('bark_willow_02'), '#6d563f', { con: 1.15, chroma: 0.6, rel: 1.5 })],
-  pine_side: [1, () => grade(photo('pine_bark'), '#6a4a38', { con: 1.15, chroma: 0.8, rel: 1.5 })],
-  cherry_side: [1, () => grade(photo('sakura_bark'), '#6e4a46', { con: 1.2, chroma: 0.6, rel: 1.5, gloss: 0.6 })],
-  rot_side: [1, () => grade(photo('bark_brown_02'), '#5c4c38', { con: 1.2, chroma: 1, rel: 1.5 })],
+  snow: [1, snow], snow_side: [2, () => side('forest_ground_04', '#74583f', snow(), { len: 130 })],
+  ice: [1, () => nat(photo('Ice003'), '#8fb4c8', 0.6, { con: 0.8, flat: 0.5, rel: 0.7, gloss: 0.3, gmin: 0.65, cav: 0 })],
+  oak_side: [1, () => nat(photo('Bark014'), '#6b5846', 0.45, { con: 1.15, rel: 1.5 })],
+  pine_side: [1, () => nat(photo('pine_bark'), '#75523e', 0.6, { con: 1.1, rel: 1.5 })],
+  cherry_side: [1, () => nat(photo('sakura_bark'), '#74564e', 0.6, { con: 1.15, rel: 1.5, gloss: 0.6 })],
+  rot_side: [1, () => nat(photo('Bark016'), '#5c5438', 0.3, { con: 1.15, rel: 1.5 })],
   glow_side: [1, glowTree],
-  birch_side: [1, () => { const t = grade(photo('sakura_bark'), '#dcd8ce', { con: 0.4, chroma: 0.2, rel: 0.9 }); for (let i = 0; i < 46; i++) { const x = rr(0, W), y = rr(0, W), l = rr(14, 62), h = rr(3, 8); for (let q = -l; q <= l; q++) { const e = h * Math.sqrt(1 - (q / l) ** 2) * (0.85 + 0.25 * Math.sin(q * 0.31 + i)); for (let v = -e; v <= e; v++) { const k = wr(Math.round(y + v)) * W + wr(Math.round(x + q)); t.put(k, mul(hx('#2e2a28'), rr(0.8, 1.3)), 0, v / h * 0.6, 0.03); } } } return t; }],
-  oak_top: [0, () => rings('#c39a68', '#8a6238', 'bark_willow_02', '#5f4a36')], pine_top: [0, () => rings('#c9a06a', '#96683a', 'pine_bark', '#5e4030')], birch_top: [0, () => rings('#dcc49a', '#ae8c5c', 'sakura_bark', '#c4c0b6')],
-  cherry_top: [0, () => rings('#c98d72', '#96543e', 'sakura_bark', '#5e3e3a')], rot_top: [0, () => rings('#8a7452', '#4c3c28', 'bark_brown_02', '#4c4030')], glow_top: [0, () => rings('#7f9aa8', '#5af0e0', 'bark_willow_02', '#34424f')],
-  plank: [1, () => plankG('#a87f52')], darkplank: [1, () => plankG('#5e4230')], lightplank: [1, () => plankG('#cdb084', { con: 0.8 })], platform: [1, () => plankG('#9a7248')],
-  swamp_top: [1, swamp], swamp_side: [2, () => side('brown_mud_02', '#4e3d2f', swamp(), { len: 70, blades: true, col: '#5a6434', base: { gloss: 0.9 } })],
+  birch_side: [1, () => { const t = nat(photo('Bark009'), '#cbc6b6', 0.6, { con: 0.9, sat: 0.5, rel: 1.3 }); for (let i = 0; i < 34; i++) { const x = rr(0, W), y = rr(0, W), l = rr(12, 48), h = rr(2, 6); for (let q = -l; q <= l; q++) { const e = h * Math.sqrt(1 - (q / l) ** 2) * (0.85 + 0.25 * Math.sin(q * 0.31 + i)); for (let v = -e; v <= e; v++) { const k = wr(Math.round(y + v)) * W + wr(Math.round(x + q)); t.put(k, mul(hx('#2e2a28'), rr(0.8, 1.3)), 0, v / h * 0.6, 0.03); } } } return t; }],
+  oak_top: [0, () => rings('#c39a68', '#8a6238', 'Bark014', '#5f4e3e')], pine_top: [0, () => rings('#c9a06a', '#96683a', 'pine_bark', '#5e4030')], birch_top: [0, () => rings('#dcc49a', '#ae8c5c', 'Bark009', '#c4c0b6')],
+  cherry_top: [0, () => rings('#c98d72', '#96543e', 'sakura_bark', '#5e3e3a')], rot_top: [0, () => rings('#8a7452', '#4c3c28', 'Bark016', '#4c4630')], glow_top: [0, () => rings('#7f9aa8', '#5af0e0', 'bark_willow_02', '#34424f')],
+  plank: [1, () => plankG('#a5825a', {}, 'raw_plank_wall')], darkplank: [1, () => plankG('#5e4230')], lightplank: [1, () => plankG('#cdb48c', { con: 0.8 }, 'raw_plank_wall')], platform: [1, () => plankG('#9a7248')],
+  swamp_top: [1, swamp], swamp_side: [2, () => side('brown_mud_02', '#4e3d2f', swamp(), { len: 62, blades: true, col: '#525c30', base: { gloss: 0.9 } })],
   glowmoss_top: [1, glowmoss], glowmoss_side: [2, () => side('brown_mud_dry', '#5e4a3c', glowmoss(), { len: 90, blades: true, col: '#2c8a7e' })],
-  brick: [1, () => grade(photo('medieval_red_brick'), '#94523f', { con: 1.05, chroma: 0.9, flat: 0.4, rel: 1.4 })],
-  stonebrick: [1, () => grade(photo('stone_brick_wall_001'), '#85827c', { con: 1.2, chroma: 0.45, flat: 0.5, rel: 1.5 })],
-  mossbrick: [1, () => grade(photo('mossy_cobblestone'), '#747862', { con: 1.1, chroma: 1, flat: 0.4, rel: 1.4 })],
-  mossstone: [1, () => grade(photo('mossy_rock'), '#6c7654', { con: 1.15, chroma: 1, flat: 0.5, rel: 1.4 })],
-  sandstone: [1, () => grade(photo('sandstone_blocks_05'), '#cdb07c', { con: 1.05, chroma: 0.7, flat: 0.5, rel: 1.4 })],
+  brick: [1, () => nat(photo('castle_brick_02_red'), '#96604c', 0.35, { rel: 1.5 })],
+  stonebrick: [1, () => nat(photo('stone_brick_wall_001'), '#85827c', 0.7, { con: 1.15, rel: 1.5 })],
+  mossbrick: [1, () => nat(photo('mossy_cobblestone'), '#747862', 0.4, { rel: 1.5 })],
+  mossstone: [1, () => nat(photo('Rock063'), '#70744e', 0.4, { rel: 1.4 })],
+  sandstone: [1, () => nat(photo('sandstone_blocks_05'), '#c9ae7e', 0.6, { rel: 1.5 })],
   sandstone_top: [0, () => slab('#d2b684', { con: 0.7 })], smoothstone: [0, () => slab('#9d9b96')],
-  amber: [1, () => ore(grade(photo('rock_boulder_dry'), '#716d68', { con: 1.2 }), (t, x, y) => { for (let i = 0; i < 7; i++) ball(t, x + rr(-24, 24), y + rr(-18, 18), rr(13, 24), rr(11, 19), (u, v) => mix(hx('#d8700c'), hx('#ffd060'), cl(0.55 - v * 0.5 - u * 0.25)), 10 + i, 0.85, rr(0, 3), true); })],
+  amber: [1, () => ore(nat(photo('rock_boulder_dry'), '#7d7a74', 0.5, { con: 1.2 }), (t, x, y) => { for (let i = 0; i < 7; i++) ball(t, x + rr(-24, 24), y + rr(-18, 18), rr(13, 24), rr(11, 19), (u, v) => mix(hx('#d8700c'), hx('#ffd060'), cl(0.55 - v * 0.5 - u * 0.25)), 10 + i, 0.85, rr(0, 3), true); })],
   iron: [1, () => ore(stone(), (t, x, y) => { for (let i = 0; i < 9; i++) ball(t, x + rr(-28, 28), y + rr(-20, 20), rr(9, 20), rr(8, 16), mix(hx('#c98f66'), hx('#8f8078'), rnd()), 6 + i, 0.6, rr(0, 3), true); })],
-  crystal: [1, () => ore(grade(photo('rock_face_03'), '#50505c', { con: 1.2, chroma: 0.2 }), (t, x, y) => { for (let i = 0; i < 9; i++) { const a = -1.57 + rr(-1.2, 1.2), l = rr(34, 62), r = rr(8, 14); rod(t, [x + rr(-12, 12), y + 18], [x + Math.cos(a) * l, y + 18 + Math.sin(a) * l], r, 1.5, (u, s) => mix(s > 0.15 ? hx('#3a9ae0') : hx('#bff4ff'), [255, 255, 255], u * 0.3), 14 + i, 0.95, true); } })],
-  leaves: [0, () => foliage(['LeafSet016'], ['#5d8c30', '#6d9e38', '#4a7628', '#7aa640'], { bg: '#1c2c10', holes: 0.4, n: 170 })],
-  birchleaf: [0, () => foliage(['LeafSet014'], ['#8fae3e', '#a2bd48', '#7a9a34'], { bg: '#2c3a14', holes: 0.44, n: 190, h: [75, 105] })],
-  autumnleaf: [0, () => foliage(['LeafSet027'], ['#d08a2c', '#c8602a', '#d8a838', '#a84020'], { bg: '#3a1e0c', holes: 0.42, n: 170, h: [95, 130] })],
-  pineleaf: [0, () => foliage(['LeafSet019'], ['#46743e', '#38663a', '#5a8648'], { bg: '#122014', holes: 0.4, n: 150, h: [85, 130] })],
+  crystal: [1, () => ore(nat(photo('Rock050'), '#50505a', 0.6, { con: 1.2 }), (t, x, y) => { for (let i = 0; i < 9; i++) { const a = -1.57 + rr(-1.2, 1.2), l = rr(34, 62), r = rr(8, 14); rod(t, [x + rr(-12, 12), y + 18], [x + Math.cos(a) * l, y + 18 + Math.sin(a) * l], r, 1.5, (u, s) => mix(s > 0.15 ? hx('#3a9ae0') : hx('#bff4ff'), [255, 255, 255], u * 0.3), 14 + i, 0.95, true); } })],
+  leaves: [0, () => foliage(['LeafSet016'], ['#56722f', '#64803a', '#475f29', '#748a42'], { bg: '#1c2c10', holes: 0.4, n: 170 })],
+  birchleaf: [0, () => foliage(['LeafSet014'], ['#7f9240', '#92a24c', '#6b8038'], { bg: '#2c3a14', holes: 0.44, n: 190, h: [75, 105] })],
+  autumnleaf: [0, () => foliage(['LeafSet027'], ['#b87c34', '#a85a2c', '#c0983e', '#8a4224'], { bg: '#3a1e0c', holes: 0.42, n: 170, h: [95, 130] })],
+  pineleaf: [0, () => foliage(['LeafSet019'], ['#40613a', '#335236', '#4f7042'], { bg: '#122014', holes: 0.4, n: 150, h: [85, 130] })],
   cherryleaf: [0, () => foliage(['LeafSet014'], ['#8aa24a', '#7a9440'], { bg: '#4a2a34', holes: 0.36, n: 40, h: [70, 95], pick: (t, n) => { for (let i = 0; i < 190; i++) { const x = rr(0, W), y = rr(0, W), r = rr(24, 36), c = mul(mix(hx('#f4a8c4'), hx('#ffe2ec'), rnd()), 0.55 + 0.48 * i / 190); for (let a = rr(0, 6), k = 0; k < 5; k++, a += 1.2566) ball(t, x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, r * 0.46, r * 0.36, (u, v) => mix(c, hx('#d8587c'), cl(0.35 - u * 0.5) * 0.6), n + i * 14, 0.12, a, true); ball(t, x, y, r * 0.16, r * 0.16, hx('#e8c050'), n + i * 14 + 12, 0.1, 0, true); } for (let i = 0; i < N; i++) if (t.z[i] > n) t.z[i] = n * (0.5 + 0.5 * (t.z[i] - n) / 2700); } })],
   glowleaf: [0, () => foliage(['LeafSet022'], ['#1f8a8a', '#2aa8a0', '#256a9a', '#7af0e0'], { bg: '#0c2630', holes: 0.4, n: 170, h: [80, 120] })],
-  tallgrass: [0, crossPlant(t => blades(t, 150, ['#6c9a3a', '#7dab44', '#5a8432', '#94a84c'], [190, 490], 0.7))],
-  fern: [0, crossPlant(t => { const sp = sprites('LeafSet019').filter(s => s.w > 300); for (let i = 0; i < 13; i++) { const a = (i % 7 - 3) * 0.34 + rr(-0.1, 0.1), rc = recolor(hx(['#6aa040', '#7cb64c', '#588c36'][i % 3]), 0.85), sh = 0.65 + 0.35 * i / 13; leafUp(t, sp[i % sp.length], W / 2 + a * 40, W + 4, a, rr(330, 470), c => mul(rc(c), sh), i); } })],
+  tallgrass: [0, crossPlant(t => blades(t, 170, ['#64803a', '#728c44', '#546e30', '#93965a', '#a39a68'], [190, 490], 0.7))],
+  fern: [0, crossPlant(t => { const sp = sprites('LeafSet019').filter(s => s.w > 300); for (let i = 0; i < 13; i++) { const a = (i % 7 - 3) * 0.34 + rr(-0.1, 0.1), rc = recolor(hx(['#5f8240', '#6d9048', '#4f7034'][i % 3]), 0.85), sh = 0.65 + 0.35 * i / 13; leafUp(t, sp[i % sp.length], W / 2 + a * 40, W + 4, a, rr(330, 470), c => mul(rc(c), sh), i); } })],
   glowfern: [0, crossPlant(t => { const sp = sprites('LeafSet019').filter(s => s.w > 300); for (let i = 0; i < 9; i++) { const a = (i % 5 - 2) * 0.42 + rr(-0.1, 0.1), rc = recolor(hx(i % 2 ? '#58f0dc' : '#2fb8c0'), 1); leafUp(t, sp[i % sp.length], W / 2 + a * 40, W + 4, a, rr(300, 440), c => mul(rc(c), 1.1), i); } })],
   bush: [0, crossPlant(t => shrub(t, ['LeafSet022'], G1, 150))],
-  berrybush: [0, crossPlant(t => { shrub(t, ['LeafSet014'], ['#4d7e30', '#5a8c36', '#3e6a28'], 140, 215, 200, 300); for (let i = 0; i < 17; i++) { const x = rr(90, 420), y = rr(150, 440); ball(t, x, y, 17, 17, (u, v) => (u + 0.35) ** 2 + (v + 0.4) ** 2 < 0.05 ? [255, 210, 215] : mix(hx('#d41e3c'), hx('#7c0c20'), cl(0.3 + v * 0.6)), 400 + i, 0.7); } })],
-  flower: [0, crossPlant(t => { blades(t, 16, ['#5f8f35', '#6fa23e'], [150, 260]); const F = [[130, 170, '#e84a5a', '#f0c040', 5], [270, 95, '#fbfbf4', '#f0b828', 13], [390, 190, '#7a6af0', '#f4e070', 5], [215, 265, '#f6c83c', '#b0701c', 11], [340, 300, '#f48ab8', '#f8e080', 5]]; F.forEach(([x, y, c, k, n], i) => { curve(t, [[250 + (x - 250) * 0.35, W], [x + (250 - x) * 0.25, (y + W) / 2 + 20], [x, y]], 6, 4, hx('#5a8a34'), 60 + i, 0.1); petals(t, x, y, n > 7 ? 58 : 62, n, c, k, 120 + i * 30); }); })],
+  berrybush: [0, crossPlant(t => { shrub(t, ['LeafSet014'], ['#4a6a30', '#567636', '#3c5828'], 140, 215, 200, 300); for (let i = 0; i < 17; i++) { const x = rr(90, 420), y = rr(150, 440); ball(t, x, y, 17, 17, (u, v) => (u + 0.35) ** 2 + (v + 0.4) ** 2 < 0.05 ? [255, 210, 215] : mix(hx('#d41e3c'), hx('#7c0c20'), cl(0.3 + v * 0.6)), 400 + i, 0.7); } })],
+  flower: [0, crossPlant(t => { blades(t, 16, ['#587634', '#66843c'], [150, 260]); const F = [[130, 170, '#e84a5a', '#f0c040', 5], [270, 95, '#fbfbf4', '#f0b828', 13], [390, 190, '#7a6af0', '#f4e070', 5], [215, 265, '#f6c83c', '#b0701c', 11], [340, 300, '#f48ab8', '#f8e080', 5]]; F.forEach(([x, y, c, k, n], i) => { curve(t, [[250 + (x - 250) * 0.35, W], [x + (250 - x) * 0.25, (y + W) / 2 + 20], [x, y]], 6, 4, hx('#5a8a34'), 60 + i, 0.1); petals(t, x, y, n > 7 ? 58 : 62, n, c, k, 120 + i * 30); }); })],
   deadbush: [0, crossPlant(t => { const br = (x, y, a, l, r, d) => { const q = [x + Math.cos(a) * l, y + Math.sin(a) * l]; rod(t, [x, y], q, r, r * 0.7, mul(hx('#8a6a44'), rr(0.7, 1.15)), d * 3, 0.05); if (d < 5) for (let i = 0; i < (d ? 2 : 6); i++) br(q[0], q[1], a + (d ? rr(-0.75, 0.75) : (i - 2.5) * 0.45), l * rr(0.68, 0.9), r * 0.7, d + 1); }; br(W / 2, W + 6, -1.57, 90, 13, 0); })],
   glowshroom: [0, crossPlant(t => { [[140, 270, 74], [300, 130, 100], [410, 330, 62], [215, 400, 46]].forEach(([x, y, r], i) => { curve(t, [[x + (256 - x) * 0.15, W + 5], [x + 6, (y + W) / 2], [x, y]], r * 0.2, r * 0.14, (u, s) => mul(hx('#c8e8f0'), 0.8 - 0.2 * s), i * 200, 0.2); solid(t, x - r, y - r, x + r, y + r * 0.35, (px, py) => { const u = (px - x) / r, v = (py - y) / (py < y ? r * 0.85 : r * 0.3), d = u * u + v * v; if (d > 1) return null; const sp = Math.sin(px * 0.13 + i) * Math.sin(py * 0.17 + i * 2) > 0.62; return { z: i * 200 + 100, nx: u * 0.9, ny: py < y ? -v * 0.9 : -0.3, c: py < y ? (sp ? hx('#d8ffff') : mix(hx('#2f8fd8'), hx('#58e4f0'), cl(-v))) : hx('#a8f4ff'), g: 0.5 }; }); }); })],
   mushroom: [0, crossPlant(t => { [[215, 230, 118], [380, 360, 66]].forEach(([x, y, r], i) => { rod(t, [x, W + 6], [x, y], r * 0.27, r * 0.2, (u, s, px) => mul(hx('#ece0cc'), 0.92 + 0.08 * Math.sin(px * 0.6)), i * 200, 0.12); solid(t, x - r, y - r, x + r, y + r * 0.3, (px, py) => { const u = (px - x) / r, v = (py - y) / (py < y ? r * 0.8 : r * 0.24), d = u * u + v * v; if (d > 1) return null; let w = false; if (py < y) for (const [a, b, q] of [[-0.5, -0.4, 0.13], [0.05, -0.72, 0.12], [0.45, -0.5, 0.14], [-0.1, -0.28, 0.12], [0.72, -0.2, 0.09], [-0.78, -0.14, 0.09], [0.3, -0.14, 0.08]]) if (Math.hypot(u - a, v - b) < q) w = true; return { z: i * 200 + 100, nx: u * 0.9, ny: py < y ? -v * 0.9 : -0.4, c: py < y ? (w ? hx('#f6efe2') : mix(hx('#8e1812'), hx('#d8382a'), cl(-v + 0.2))) : mul(hx('#d8c8ac'), 0.8 + 0.2 * Math.sin(px * 0.8)), g: w ? 0.1 : 0.6 }; }); }); })],
@@ -282,6 +302,7 @@ function leafUp(t, s, x, y, a, len, tint, z) { // Zweig mit Stiel rechts: um 90 
 }
 function flame(t, cx, y0, r, h, z) { const n = fbm(6, 50 + (cx | 0), 3); for (let y = Math.max(0, y0 - h); y < Math.min(W, y0 + r * 0.6); y++) for (let x = Math.max(0, Math.floor(cx - r * 1.2)); x < Math.min(W, cx + r * 1.2); x++) { const v = (y0 - y) / h, w = v < 0 ? Math.sqrt(Math.max(0, 1 - (v * h / (r * 0.6)) ** 2)) : Math.pow(1 - v, 0.75), u = Math.abs(x - cx - (n(x, y) - 0.5) * 90 * Math.max(0, v)) / (r * (w + 0.001)); if (u > 1 || w <= 0) continue; const i = y * W + x; if (z < t.z[i]) continue; t.z[i] = z; const k = cl(1 - u * 0.8 - Math.max(0, v) * 0.55); t.put(i, k > 0.5 ? mix(hx('#ffb63a'), hx('#fff8d8'), (k - 0.5) * 2) : mix(hx('#f0621c'), hx('#ffb63a'), k * 2), 0, 0, 0.1); } }
 
+const i0 = (x, y) => y * W + x;
 // ---------- Alles bauen ----------
 const COLS = 8, ROWS = Math.ceil(TEX_NAMES.length / COLS), SW = COLS * S, SH = ROWS * S;
 const col = Buffer.alloc(SW * SH * 3), nrm = Buffer.alloc(SW * SH * 3), msk = Buffer.alloc(SW * SH), modes = [];
@@ -302,17 +323,17 @@ TEX_NAMES.forEach((name, li) => {
   const fill = c ? mul(m, 1 / c) : [0, 0, 0], ox = (li % COLS) * S, oy = ((li / COLS) | 0) * S;
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     let R = 0, G = 0, B = 0, A = 0, nx = 0, ny = 0, g = 0;
-    for (let k = 0; k < 4; k++) { const i = (y * 2 + (k >> 1)) * W + x * 2 + (k & 1), a = t.a[i]; A += a; R += t.c[i * 3] * a; G += t.c[i * 3 + 1] * a; B += t.c[i * 3 + 2] * a; nx += t.nx[i] * a; ny += t.ny[i] * a; g += t.g[i] * a; }
+    { const i = y * W + x, a = t.a[i]; A += a; R += t.c[i * 3] * a; G += t.c[i * 3 + 1] * a; B += t.c[i * 3 + 2] * a; nx += t.nx[i] * a; ny += t.ny[i] * a; g += t.g[i] * a; }
     const q = ((oy + y) * SW + ox + x), w = A || 1, l = Math.max(1, Math.hypot(nx / w, ny / w) / 0.92);
     col[q * 3] = cl(A ? R / w : fill[0], 0, 255); col[q * 3 + 1] = cl(A ? G / w : fill[1], 0, 255); col[q * 3 + 2] = cl(A ? B / w : fill[2], 0, 255);
     nrm[q * 3] = cl((nx / w / l) * 127.5 + 127.5, 0, 255); nrm[q * 3 + 1] = cl((ny / w / l) * 127.5 + 127.5, 0, 255); nrm[q * 3 + 2] = cl(g / w * 255, 0, 255);
-    msk[q] = cl(A / 4 * 255, 0, 255);
+    msk[q] = cl((r[0] === 1 && t.h ? 0.55 + 0.45 * t.h[i0(x, y)] : A) * 255, 0, 255);
   }
 });
 if (PART) { fs.writeFileSync(shard(+PART), Buffer.concat([col, nrm, msk])); process.exit(0); }
 const enc = (buf, fmt, file, args) => ff(['-f', 'rawvideo', '-pix_fmt', fmt, '-s', `${SW}x${SH}`, '-i', '-', '-frames:v', '1', ...args, path.join(OUT, file)], buf);
-enc(col, 'rgb24', 'color.webp', ['-c:v', 'libwebp', '-quality', '86', '-compression_level', '6']);
-enc(nrm, 'rgb24', 'normal.jpg', ['-pix_fmt', 'yuvj444p', '-q:v', '4']);
+enc(col, 'rgb24', 'color.webp', ['-c:v', 'libwebp', '-quality', '84', '-compression_level', '6']);
+enc(nrm, 'rgb24', 'normal.jpg', ['-pix_fmt', 'yuvj444p', '-q:v', '6']);
 enc(msk, 'gray', 'mask.webp', ['-c:v', 'libwebp', '-quality', '80', '-compression_level', '6']);
 fs.writeFileSync(path.join(OUT, 'photos.json'), JSON.stringify({ size: S, cols: COLS, names: TEX_NAMES, modes }));
 for (const f of ['color.webp', 'normal.jpg', 'mask.webp']) console.log(f, (fs.statSync(path.join(OUT, f)).size / 1024 | 0) + ' KB');

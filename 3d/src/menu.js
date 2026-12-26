@@ -39,10 +39,18 @@ export const Menu3D = {
     tree(0, 0, 9, 4, leaves);
     tree(-9, 6, 6, 3, aut); tree(8, -7, 7, 3, leaves); tree(11, 9, 5, 3, aut); tree(-12, -9, 8, 3, leaves); tree(-4, 14, 6, 3, leaves); tree(15, 0, 6, 3, aut);
     add(grassM, ground); add(barkM, trunk); add(leafM, leaves); add(autM, aut);
+    // abstehende Blattbüschel rund um die Kronen
+    const cg = new THREE.PlaneGeometry(1.9, 1.9), E = new THREE.Euler(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S1 = new THREE.Vector3(1, 1, 1);
+    for (const [mat, list] of [[leafM, leaves], [autM, aut]]) {
+      const set = new Set(list.map(q => q.join())), rim = list.filter(q => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(d => !set.has([q[0] + d[0], q[1] + d[1], q[2] + d[2]].join())));
+      const im = new THREE.InstancedMesh(cg, mat, rim.length * 2), M = new THREE.Matrix4();
+      rim.forEach((q, i) => { const a = Math.random() * 6.28; for (let k = 0; k < 2; k++) { E.set((Math.random() - 0.5) * 0.7, a + k * 1.57, Math.random() * 6.28); M.compose(V.set(q[0] + 0.5, q[1] + 0.5, q[2] + 0.5), Q.setFromEuler(E), S1); im.setMatrixAt(i * 2 + k, M); } });
+      s.add(im);
+    }
     // Gras-Halme
     const grassT = tex('tallgrass'), flowerT = tex('flower');
     const pg = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < 340; i++) {
       const x = (Math.random() - 0.5) * 40, z = (Math.random() - 0.5) * 40; if (x * x + z * z > 400 || (Math.abs(x) < 1.5 && Math.abs(z) < 1.5)) continue;
       const m = new THREE.Mesh(pg, new THREE.MeshLambertMaterial({ map: Math.random() < 0.2 ? flowerT : grassT, alphaTest: 0.5, side: THREE.DoubleSide }));
       m.position.set(x, H(Math.round(x), Math.round(z)) + 1.5, z); m.rotation.y = Math.random() * 3;
@@ -55,8 +63,8 @@ export const Menu3D = {
     P.root.rotation.y = Math.PI;
     s.add(P.root);
     // Licht: warme Abendsonne
-    s.add(new THREE.HemisphereLight(0xffd8b0, 0x5a4030, 1.1));
-    const sun = new THREE.DirectionalLight(0xffb070, 2.4); sun.position.set(-20, 14, 18); s.add(sun);
+    s.add(new THREE.HemisphereLight(0xffe0c4, 0x7a5a44, 2.7));
+    const sun = new THREE.DirectionalLight(0xffb880, 5.2); sun.position.set(-20, 14, 18); s.add(sun);
     this.sky = skyMesh;
     // Blätter, die fallen
     this.leaves = [];

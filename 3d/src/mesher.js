@@ -9,8 +9,8 @@ import { TEX_INDEX } from './textures.js';
 const AO = [0.42, 0.62, 0.8, 1.0];
 // Natürliche Texturen werden je Block zufällig gedreht (oben) oder gespiegelt (Seiten),
 // damit sich auf großen Flächen kein Kachelmuster zeigt
-const ROT_NAMES = ['dirt', 'grass_top', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'snow', 'mud', 'swamp_top', 'bedrock', 'sandstone_top', 'amber', 'iron', 'oak_top', 'pine_top', 'birch_top', 'rot_top', 'ice', 'glowmoss_top', 'mossstone', 'cherry_top', 'glow_top'];
-const FLIP_NAMES = ['dirt', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'mud', 'bedrock', 'grass_side', 'snow_side', 'swamp_side', 'amber', 'iron', 'oak_side', 'pine_side', 'birch_side', 'rot_side', 'sandstone', 'glowmoss_side', 'mossstone', 'cherry_side', 'glow_side'];
+const ROT_NAMES = ['leaves', 'birchleaf', 'autumnleaf', 'pineleaf', 'cherryleaf', 'glowleaf', 'dirt', 'grass_top', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'snow', 'mud', 'swamp_top', 'bedrock', 'sandstone_top', 'amber', 'iron', 'oak_top', 'pine_top', 'birch_top', 'rot_top', 'ice', 'glowmoss_top', 'mossstone', 'cherry_top', 'glow_top'];
+const FLIP_NAMES = ['leaves', 'birchleaf', 'autumnleaf', 'pineleaf', 'cherryleaf', 'glowleaf', 'dirt', 'stone', 'deeprock', 'gravel', 'sand', 'clay', 'mud', 'bedrock', 'grass_side', 'snow_side', 'swamp_side', 'amber', 'iron', 'oak_side', 'pine_side', 'birch_side', 'rot_side', 'sandstone', 'glowmoss_side', 'mossstone', 'cherry_side', 'glow_side'];
 let ROT = null, FLIP = null;
 const SHADE = [0.82, 0.82, 1.0, 0.55, 0.7, 0.7]; // +X -X +Y -Y +Z -Z
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -51,7 +51,7 @@ function lightAt(x, y, z) { return World.light(x, y, z); }
 export function buildSection(cx, cy, cz) {
   const B = World.b;
   const x0 = cx * CS, y0 = cy * CS, z0 = cz * CS;
-  const op = new Buf(), cut = new Buf(), wat = new Buf();
+  const op = new Buf(), cut = new Buf(), wat = new Buf(), tuft = new Buf(), halm = new Buf();
   const get = (x, y, z) => World.get(x, y, z);
   const v = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], uv = [[0, 0], [0, 0], [0, 0], [0, 0]], L = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
   const c = [0, 0, 0], q = [0, 0, 0], U = [0, 0, 0], V = [0, 0, 0];
@@ -90,7 +90,7 @@ export function buildSection(cx, cy, cz) {
             v[0] = [mx - ax, y1, mz - az]; v[1] = [mx + ax, y1, mz + az]; v[2] = [mx + ax, y1 + ht, mz + az]; v[3] = [mx - ax, y1 + ht, mz - az];
             uv[0] = [0, 0]; uv[1] = [1, 0]; uv[2] = [1, 1]; uv[3] = [0, 1];
             for (let k = 0; k < 4; k++) L[k] = [layer, sk, bl, k < 2 ? 0.75 : 1];
-            cut.quad(v, uv, L, [tint, 17], false);
+            halm.quad(v, uv, L, [tint, 17], false);
           }
         }
       }
@@ -105,7 +105,7 @@ export function buildSection(cx, cy, cz) {
             v[0] = [mx - ax - lx, my - r, mz - az - lz]; v[1] = [mx + ax - lx, my - r, mz + az - lz]; v[2] = [mx + ax + lx, my + r, mz + az + lz]; v[3] = [mx - ax + lx, my + r, mz - az + lz];
             uv[0] = [0, 0]; uv[1] = [1, 0]; uv[2] = [1, 1]; uv[3] = [0, 1];
             for (let k = 0; k < 4; k++) L[k] = [layer, sk, bl, k < 2 ? 0.72 : 1];
-            cut.quad(v, uv, L, [0.95, fl], false);
+            tuft.quad(v, uv, L, [0.95, fl], false);
           }
         }
       }
@@ -169,7 +169,7 @@ export function buildSection(cx, cy, cz) {
       }
     }
   }
-  return { op: op.out(x0, y0, z0), cut: cut.out(x0, y0, z0), wat: wat.out(x0, y0, z0) };
+  return { op: op.out(x0, y0, z0), cut: cut.out(x0, y0, z0), wat: wat.out(x0, y0, z0), tuft: tuft.out(x0, y0, z0), halm: halm.out(x0, y0, z0) };
 }
 
 function hash(x, y, z) {
